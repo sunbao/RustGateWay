@@ -1,0 +1,67 @@
+[workspace]
+members = ["crates/gateway-peer"]
+default-members = [".", "crates/gateway-peer"]
+resolver = "3"
+
+[package]
+name = "rustgateway"
+version = "0.1.0"
+edition = "2024"
+publish = false
+default-run = "rustgateway"
+
+[features]
+# Isolated gateway mode. Existing verification commands remain available without TLS.
+gateway-tls = ["dep:rustgateway-peer", "dep:rustls", "dep:webpki-roots", "dep:toml_edit", "dep:subtle", "dep:rcgen", "dep:zeroize"]
+
+[dependencies]
+rustgateway-peer = { path = "crates/gateway-peer", optional = true }
+rustls = { version = "0.23", optional = true, default-features = false, features = ["std", "ring", "tls12"] }
+webpki-roots = { version = "1", optional = true }
+toml_edit = { version = "0.23", optional = true }
+zeroize = { version = "1", optional = true }
+subtle = { version = "2", optional = true }
+rcgen = { version = "0.14", optional = true, default-features = false, features = ["ring", "crypto"] }
+base64 = "0.22"
+csv = "1.4"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+getrandom = "0.3"
+hmac = "0.12"
+httparse = "1.10"
+memchr = "2"
+regex = "1.12"
+roxmltree = "0.21"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+unicode-normalization = "0.1"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[target.'cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))'.dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-20"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = [
+    "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi",
+    "Win32_UI_Input_KeyboardAndMouse", "Win32_System_LibraryLoader",
+    "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_System_Threading",
+    "Win32_System_SystemInformation",
+    "Win32_System_StationsAndDesktops", "Win32_System_RemoteDesktop", "Win32_Security",
+] }
+
+[profile.release]
+strip = true
+debug = 0
+
+[profile.dev]
+debug = 0
+
+[[bin]]
+name = "rustgateway"
+path = "src/main.rs"
+
+[lib]
+path = "src/lib.rs"
+

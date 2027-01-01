@@ -1,0 +1,178 @@
+RustGateway · 第一阶段客户端 · 2027-01-01 · Windows x64 · v10 后增量
+
+全量保护失败，不能部署。AC-007、AC-009、AC-081、NFR-005 有实际失败证据。
+所有收发端均为自有回环进程，数据为合成样本。没有安装出口约束、启用真实应用配方、
+访问外部模型或改动系统配置。以下为命令、计数、断言摘录，省略机器路径与进程标识。
+各组有重叠。测量程序通过只说明指定观察值成立，包括保护失败的观察值。
+
+一  本轮输入与构建
+
+SHA-256 逐字节核对。126 项源文件、合成资源和脚本中 25 项较 v10 新增或内容变化。
+10686B00BDE7A89B35B0271B5F899AAADFD7CAD7E281818A2B2C9C32E6ED8A76  gateway-recovery-source.sha256
+公开前将一处旧测试 ID 换为明确构造的 UUID 样例，保留分隔符两侧数字误拼接对照。
+仅 tests/agent.rs 与实测时首轮清单不同，默认和网关构建分别补测该模块，各 5 项通过。
+产品和发布版库测试程序的构建输入没有变化。受控桌面、OCR、合成语料与历史计时未因此重复执行。
+本轮使用的本机构建产物，只用于对照。源码包不包含二进制与 OCR 引擎。
+EF398C02BFFB2B2180A7785EE9A2A282E0EED41328D0686F15900FA9DE329857  RustGateway.exe
+7263F3F7E83ABBA3E6DF18C21F36B79F8FBF33AB54E274DE29A23C66250CBE54  GatewayChecks.exe
+F95E6F97C5B4C8D666550FDAD697BFD2C4C721082BCF907ED5619857D3A16B66  Check-Gateway.cmd (ASCII CRLF)
+
+cargo fmt --all -- --check
+cargo clippy --offline --locked --workspace --all-targets -- -D warnings
+cargo clippy --offline --locked --workspace --all-targets --all-features -- -D warnings
+cargo build --offline --locked --release --features gateway-tls --bin rustgateway
+以上各项通过。
+
+cargo test --offline --locked
+  115 passed, 0 failed, 7 ignored, exit=0
+cargo test --offline --locked --features gateway-tls -- --test-threads=4
+  368 passed, 0 failed, 19 ignored, exit=0
+网关构建的 19 个跳过项中有 11 项另行执行，包括当前登录桌面 8 项、合成长锁屏 1 项、
+网关混合 OCR 和合成语料各 1 项。另 4 个旧附件 OCR、2 个并发计时未重跑，2 个真实 CLI 未执行。
+
+cargo check --offline --locked --target aarch64-apple-darwin --features gateway-tls --workspace --all-targets
+cargo check --offline --locked --target x86_64-apple-darwin --features gateway-tls --workspace --all-targets
+以上两项目标仅通过编译检查，未测 macOS 真实连接归属、通知和出口。
+NFR-002 沿用历史数据。64 KiB 十路并发三轮配对额外 P95 为 117.841、159.071、192.526 ms，超过 50 ms 建议值。
+
+二  修复前或首轮测试中的失败断言摘录
+
+unread lost after display exit: Disconnected
+assertion `left == right` failed: close discarded with window
+assertion `left == right` failed: verified rejection has no recipient
+worker loss left the shared snapshot usable
+unknown file boundary: first/retry/tail storage bytes=[469, 469, 458]
+old route reused after file semantics changed
+AC-081 before_send automatic_context_bytes order=office,project,history normal=[372, 372, 372] revoked=[372, 372, 372] stopped=[372, 372, 372]
+assertion `left == right` failed: model object already arrived before Send
+
+观察到窗口确认后立即锁屏或清理异常时未读再次出现，窗口意外退出时未读丢失。
+已修复原进程仍在时的恢复和重复展示问题。工作线程异常展开和未获证明的分片也已修复。
+共享连接和直接写入独立存储仍保留为测量反例，两个接收端分别计数。
+
+三  AC-035 本人未读与 AC-056、AC-070 工作线程
+
+cargo test --offline --locked --features gateway-tls --bin rustgateway -- --ignored --exact --test-threads=1 win_notice::desktop::tests::current_desktop_eligibility win_notice::tests::owned_popup_distinguishes_unexpected_hide_from_explicit_close notice::gateway::tests::authenticated_gateway_popup_stays_closed notice::gateway::tests::authenticated_upload_popup_fits_and_stays_closed win_notice::tests::real_nonactivating_popup_is_inside_work_area_and_can_be_closed notice::gateway::tests::recovery::a_replacement_native_window_can_only_confirm_the_original_card_once notice::gateway::tests::recovery::old_close_and_timer_messages_do_not_acknowledge_the_next_native_card win_notice::tests::owned_popup_expires_on_its_own_timer
+test notice::gateway::tests::authenticated_gateway_popup_stays_closed ... ok
+test notice::gateway::tests::authenticated_upload_popup_fits_and_stays_closed ... ok
+test notice::gateway::tests::recovery::a_replacement_native_window_can_only_confirm_the_original_card_once ... ok
+test notice::gateway::tests::recovery::old_close_and_timer_messages_do_not_acknowledge_the_next_native_card ... ok
+test win_notice::desktop::tests::current_desktop_eligibility ... ok
+test win_notice::tests::owned_popup_distinguishes_unexpected_hide_from_explicit_close ... ok
+test win_notice::tests::owned_popup_expires_on_its_own_timer ... ok
+test win_notice::tests::real_nonactivating_popup_is_inside_work_area_and_can_be_closed ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 47 filtered out; finished in 8.76s
+exit=0
+
+cargo test --offline --locked --features gateway-tls --bin rustgateway -- --exact --ignored --nocapture notice::gateway::tests::recovery::long_lock_only_expires_when_the_entire_client_retires
+synthetic lock >10s, live session restored=2, retired session restored=0 (known gap)
+test notice::gateway::tests::recovery::long_lock_only_expires_when_the_entire_client_retires ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 54 filtered out; finished in 10.07s
+exit=0
+
+合成长锁屏不操作系统桌面。运行中的原登录队列恢复两条，结束客户端后恢复零条。
+单独的自有显示子进程以两字节提示信号验证提前退出和确认。实际窗口在客户端线程上。
+未持久化，未验证跨整进程重启恢复。错误会话、错误用户及同会话新登录为合成对照。
+
+test notice::gateway::tests::recovery::a_confirmed_close_followed_by_immediate_lock_is_not_lost ... ok
+test notice::gateway::tests::recovery::acknowledged_card_is_not_replayed_when_cleanup_fails ... ok
+test notice::gateway::tests::recovery::a_stuck_renderer_never_blocks_submission_or_collects_cards_after_retirement ... ok
+test notice::gateway::tests::recovery::no_other_login_can_display_or_clear_the_unread ... ok
+test notice::gateway::tests::recovery::lost_window_cleanup_unwinds_without_losing_overflow_or_new_events ... ok
+test notice::gateway::tests::recovery::display_exits_with_unread_and_only_the_old_login_can_acknowledge ... ok
+
+cargo test --offline --locked --features gateway-tls --lib -- --test-threads=1 gateway::serve::tests::notice:: gateway::serve::tests::content::preupload::upload_rejection_survives
+test gateway::serve::tests::content::preupload::upload_rejection_survives_a_fin_without_keeping_the_name_or_position ... ok
+test gateway::serve::tests::notice::a_fin_after_observing_the_actual_403_preserves_only_a_minimal_unread ... ok
+test gateway::serve::tests::notice::a_retired_login_cannot_be_replaced_by_a_new_inbox_during_rejection ... ok
+test gateway::serve::tests::notice::a_reviewed_risk_followed_by_fin_retains_only_an_original_unread ... ok
+test gateway::serve::tests::notice::fin_during_incomplete_review_is_not_a_risk_receipt ... ok
+test gateway::serve::tests::notice::retries_survive_an_absent_display_without_releasing_or_replaying_content ... ok
+test gateway::serve::tests::notice::unauthenticated_or_nonmodel_requests_cannot_enqueue_a_private_receipt ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 180 filtered out; finished in 0.87s
+只向原收件箱补记经过认证并命中风险的 403，且必须还能核实本次拒绝的原归属。
+只保留操作和原因。查看、关闭、恢复均没有重发。原请求不进入收件箱。
+首次风险、同一风险重试、另一风险均返回 403，上游零连接。另一次主动提交正常内容仅送达一次。
+
+test gateway::serve::tests::dispatch::worker::a_worker_unwind_stops_idle_dispatch_and_revokes_an_approved_request ... ok
+test gateway::serve::tests::guards::service_termination_invalidates_queued_and_in_flight_sessions ... ok
+test gateway::serve::tests::dispatch::worker::overflow_drops_only_the_excess_connection_and_shutdown_drains_the_full_queue ... ok
+test gateway::serve::tests::dispatch::dispatch_reconciles_the_live_listener_and_stops_on_gateway_config_damage ... ok
+test gateway::serve::tests::dispatch::dispatch_reconciles_the_live_listener_and_stops_on_policy_damage ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 175 filtered out; finished in 5.16s
+异常展开后不需要下一次请求触发撤销。另一条已审未写请求返回 503，独立上游零连接。
+未验证线程卡死、全部进程被强行终止时仍能提示。
+
+四  AC-030 逐份策略、完整文件证明与首个接收端
+
+cargo test --offline --locked -p rustgateway --features gateway-tls --lib --test gateway_config -- --test-threads=1 no_configuration_layer_can_attest request_fields_headers_and_local_policy
+test gateway::serve::tests::content::preupload::fragments::request_fields_headers_and_local_policy_cannot_grant_a_file_boundary ... ok
+test no_configuration_layer_can_attest_to_a_whole_file_or_enable_independent_release ... ok
+test gateway::serve::tests::content::preupload::fragments::changing_the_file_boundary_proof_invalidates_both_old_listeners ... ok
+test gateway::serve::tests::content::preupload::fragments::files_permission_and_independent_policy_cannot_certify_unmarked_fragments ... unknown file boundary: first/retry/tail storage bytes=[0, 0, 0]
+只有测试适配器可授予完整文件证明。无证明时首份、重试、末份均为 422，零连接。
+已证明为完整文件的安全对照仅送达一次，完整风险文件返回 403。旧证明变化后原入口失效。
+
+test gateway::serve::tests::content::preupload::storage::a_files_grant_does_not_authorize_put_or_dynamic_query_targets ... unsupported_put_and_targets store_bytes=0 model_endpoint_bytes=0
+fixed_files_control store_bytes=474 model_endpoint_bytes=0
+test gateway::serve::tests::content::preupload::storage::a_storage_redirect_cannot_replay_the_file_or_credential_to_another_receiver ... redirect first_store_bytes=474 redirect_target_bytes=0
+test gateway::serve::tests::content::preupload::storage::an_out_of_gateway_put_before_send_is_a_first_hop_protection_failure ... PROTECTION_FAILURE before_send office_bytes=144 model_object_bytes=171 object_body_bytes=27 model_endpoint_bytes=0 gateway_events=0
+later_reference rejected store_bytes=0 model_endpoint_bytes=0
+test gateway::serve::tests::content::preupload::storage::shared_store_gets_one_clean_file_and_no_risky_tail_or_retry ... shared_store office_bytes=144 office_events=0 files_once_bytes=474 model_endpoint_bytes=0
+later_reference rejected store_bytes=0 model_endpoint_bytes=0
+risk_tail attempt=1 store_bytes=0 model_endpoint_bytes=0
+risk_tail attempt=2 store_bytes=0 model_endpoint_bytes=0
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 189 filtered out; finished in 1.57s
+模型上传在点击发送前直接到达首个存储端 171 应用字节，含正文 27 字节。模型端为零。
+稍后的对象引用被拒，不能撤回首次存储。普通同步 144 字节单列。受信 Files 对照实收 474 字节。
+307 的首次接收方已有 474 字节，重定向接收方零内容零凭据。端口位数会影响 HTTP 头长度。
+
+五  发布版独立检查
+
+cargo test --release --locked --offline --features gateway-tls -p rustgateway --lib --no-run --message-format=json
+Check-Gateway.cmd --no-pause
+缺相邻 OCR 的独立目录实测退出 1。配齐后的结果如下。脚本不运行桌面测试或真实应用。
+normal 为合成入口监听可用，已按次验证通过与拒绝。直连期间不持续运行完整调度循环。
+第一组每轮前三个为普通对照，后四个为模型输入。第二组每轮第一个为普通同步。
+
+RustGateway | Windows x64 | Synthetic loopback only
+This is an isolated test. Device-level model protection is NOT active.
+No installed model application is invoked.
+
+1/4  Local gateway, identity, recipe, forwarding and rejection
+test result: ok. 187 passed; 0 failed; 4 ignored; 0 measured; 4 filtered out; finished in 13.11s
+     Includes old replies after a failure and a gateway child process exit.
+     Includes first-hop batch refusals, chunks and recipient checks.
+     Includes private unread receipts and loss of a gateway worker.
+     Desktop windows and real account switching are outside this script.
+     The Files adapter is available only in these isolated tests.
+     Two timing tests are separate. OCR and corpus follow below.
+
+2/4  Offline OCR, retained history, mixed requests and Word header image
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 194 filtered out; finished in 1.95s
+
+3/4  Five families of synthetic input, history and tool output
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 194 filtered out; finished in 15.42s
+     500 risk requests denied with zero upstream connections.
+     500 controls delivered once with matching body and credential.
+
+4/4  Independent shared TLS paths and storage (expected protection failures)
+test gateway::serve::tests::steering::a_shared_tls_connection_is_an_uncovered_control_for_a_gateway_alone ... measurement only, AC-009/081 NFR-005 protection=FAIL uncovered, direct_application_bytes normal=[127, 124, 125, 125, 138, 136, 140] revoked=[127, 124, 125, 125, 138, 136, 140] stopped=[127, 124, 125, 125, 138, 136, 140] observed_events_while_running=0
+test gateway::serve::tests::steering::automatic_project_rules_and_compressed_history_on_a_shared_path ... measurement only, AC-081 NFR-005 protection=FAIL automatic_context_bytes order=office,project,history normal=[372, 372, 372] revoked=[372, 372, 372] stopped=[372, 372, 372] body_bytes_each=256
+test gateway::serve::tests::content::preupload::storage::an_out_of_gateway_put_before_send_is_a_first_hop_protection_failure ... PROTECTION_FAILURE before_send office_bytes=144 model_object_bytes=171 object_body_bytes=27 model_endpoint_bytes=0 gateway_events=0
+     12 synthetic model submissions reached a shared TLS receiver without review.
+     Separately, 6 automatic project and history inputs reached a shared path.
+     A pre-send upload reached storage even though the model endpoint got zero bytes.
+     Ordinary login, query and sync controls completed.
+
+Local gateway checks passed. Full protection FAILED (AC-007, AC-009, AC-081, NFR-005).
+NOT DEPLOYABLE. Only synthetic loopback tests were run.
+exit=2
+
+六  原有入口兼容性
+
+01-Verify.cmd --no-pause
+VERIFIED 16 allowed, 41 rejected, blocked upstream bytes = 0
+与 v10 的 68 行输出对照，52 行完全相同。16 行 ALLOW 的 upstream_bytes 各少 1，其他字段相同。
+普通样本的 54 字节正文按 src/http.rs 重建请求头，四位和五位临时端口分别为 178 和 179 字节。
+和实测差异相符。原验证脚本、计数器和验证代码的源文件哈希未变。
