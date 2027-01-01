@@ -1,0 +1,9 @@
+# Preserve fixture bytes and the measured source checksums on Windows.
+* text=auto eol=lf
+*.csv -text
+*.tsv -text
+*.sha256 -text
+docs/evidence/gateway-timing.json -text
+*.docx binary
+*.xlsx binary
+*.png binary

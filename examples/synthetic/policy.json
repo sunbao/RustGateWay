@@ -1,0 +1,10 @@
+{
+  "documents": ["protected.docx", "protected-2.docx"],
+  "phrases": ["青柠试制计划"],
+  "aliases": {"客户名": "姓名", "分组": "部门"},
+  "tables": [
+    {"file": "customers.csv", "columns": ["姓名", "手机号"]},
+    {"file": "customers.csv", "columns": ["姓名", "部门"]},
+    {"file": "customers.csv", "columns": ["客户号"]}
+  ]
+}

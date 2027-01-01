@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RustGateway · 本机审查</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+:root{font:15px/1.65 "Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;color:#172a36;background:#f4f6f7;--muted:#5d707b;--edge:#dce3e7;--green:#006d63}
+body{margin:0}button,textarea{font:inherit}button{cursor:pointer;border:1px solid var(--edge);border-radius:7px;color:inherit;background:white;padding:7px 14px;font-weight:550}
+button:hover{border-color:var(--green);color:var(--green)}button:focus-visible,textarea:focus{outline:3px solid #88d6ca;outline-offset:2px}button:disabled{opacity:.5;cursor:wait}
+header{background:#112732;color:#fff}header>div,main{max-width:1120px;margin:auto;padding:0 28px}
+header>div,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header>div{min-height:68px}
+.brand{display:flex;align-items:center;font-size:21px;font-weight:650;gap:10px;letter-spacing:-.5px}.status{color:#c8dbdf;font-size:13px}
+h1{font-size:28px;line-height:1.3;margin:36px 0 9px;letter-spacing:-.6px}h2{font-size:17px;margin:0}p{margin:6px 0;color:var(--muted)}small,.hint{font-size:13px;color:var(--muted)}
+.layout{display:grid;grid-template-columns:minmax(0,1.62fr) minmax(260px,1fr);gap:20px;margin:24px 0 20px}
+section{background:#fff;border:1px solid var(--edge);border-radius:13px;padding:23px;box-shadow:0 3px 5px #15293303}
+.samples{display:flex;flex-wrap:wrap;gap:7px;margin:18px 0 16px}.samples button{font-size:13px;font-weight:500;padding:6px 11px}
+.samples .chosen{background:#e7f5f2;color:#006158;border-color:#8dc6bc}
+.files{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;align-items:center;margin:0 0 19px}
+.files input{display:block;width:100%;min-width:0;color:var(--muted);font-size:13px}
+.files button,input::file-selector-button{color:inherit;background:#fff;border:1px solid var(--edge);border-radius:6px;padding:6px 10px;cursor:pointer;font-size:13px}
+input::file-selector-button{margin-right:12px}.files label,.files .hint{grid-column:1/-1}
+textarea{border:1px solid #cbd6dc;resize:vertical;width:100%;min-height:156px;border-radius:8px;color:inherit;padding:14px;background:#fcfdfe;display:block;margin:8px 0 16px;line-height:1.65}
+label{font-weight:600;font-size:14px}.primary{color:white;background:#056f66;border-color:#056f66;padding:10px 18px}
+.primary:hover{background:#005e56;color:#fff}button svg{vertical-align:-3px;margin-left:6px}.muted{color:var(--muted)}
+.data{border-top:1px solid var(--edge);margin-top:18px;padding-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+strong.number{display:block;font-size:28px;font-weight:600;line-height:1.4;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+#outcome{margin-top:22px;padding:15px;border-radius:8px;background:#f1f5f6}
+#outcome p{color:inherit;line-height:1.6;font-size:14px}.ok{background:#e5f6ef!important;color:#086447}.bad{background:#fff1ee!important;color:#a63623}
+#delta{margin-top:14px;font-weight:600;font-size:14px}#kind{font:12px/1.8 Consolas,monospace;color:var(--muted)}
+#toast{position:fixed;bottom:22px;right:22px;width:min(386px,calc(100% - 44px));padding:18px 20px;border:1px solid var(--edge);border-left:4px solid #b83924;border-radius:10px;background:#fff;box-shadow:0 12px 44px #152d3f26;z-index:2}
+#toast p{color:#3f505c;font-size:14px;margin:6px 0 12px}#toast button{font-size:13px;padding:5px 10px}#toast[hidden]{display:none}
+.footer{padding:0 3px 32px;font-size:13px}
+@media(max-width:780px){.layout{grid-template-columns:1fr}header>div,main{padding:0 15px}header>div{padding-block:11px;gap:3px}h1{margin-top:22px;font-size:23px}section{padding:17px}}
+</style>
+<header><div><div class="brand"><svg viewBox="0 0 32 36" width="28" height="33" fill="none" aria-hidden="true"><path d="M16 2 3 7v10q0 10 13 17 13-7 13-17V7Z" fill="#72d5bc"/><path d="m9.5 17 4.5 4.5 8-9" stroke="#102c34" stroke-width="3.6" stroke-linejoin="round"/></svg>RustGateway</div><span class="status">本机隔离环境　/　未接管系统网络</span></div></header>
+<main>
+<h1>发送前审查</h1>
+<p id="intro">正在连接本机接收端…</p>
+<div class="layout">
+<section>
+<div class="row"><h2>构造请求</h2><span id="kind">POST /v1/responses</span></div>
+<div id="samples" class="samples" aria-label="合成样例">
+<button type="button" class="chosen">普通问题</button><button type="button">手机号</button><button type="button">工具密钥</button><button type="button">历史隐私</button><button type="button">未知格式</button><button type="button">同一记录</button><button type="button">不同记录</button><button type="button">保密摘录</button>
+</div>
+<label for="prompt" id="label">用户消息</label>
+<textarea id="prompt" spellcheck="false" autocomplete="off">如何排查编译错误？</textarea>
+<div class="files">
+<label for="files">附件 <span class="hint">可选，随本次请求一起检查</span></label>
+<input type="file" id="files" multiple aria-describedby="fileHint"><button type="button" id="remove">移除附件</button>
+<span class="hint" id="fileHint">最多 16 件，合计不超过 5 MiB。可从 examples 文件夹选择合成样例。</span>
+</div>
+<div class="row"><button type="button" id="clear">清空</button><button id="send" class="primary" type="button" disabled>审查并发送<svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10h15m-6-6 6 6-6 6" stroke="currentColor" fill="none" stroke-width="2"/></svg></button></div>
+</section>
+<section><h2 id="right">独立接收端</h2>
+<div class="data"><div><span class="hint">累计收到的请求</span><strong class="number" id="requests">—</strong></div><div><span class="hint">累计收到的字节</span><strong class="number" id="bytes">—</strong></div></div>
+<div id="outcome" role="status" aria-live="polite"><b id="result">等待提交</b><p id="why">选择合成样例或自行修改，再观察接收端的实际变化。</p></div>
+<div id="delta">观察期间变化　—</div><p class="hint" id="evidence">计数含请求头与正文。本入口的多个窗口共用计数，建议逐次提交。</p>
+<p class="hint" id="vision"></p>
+</section></div>
+<p class="footer">仅使用合成数据。此页面不保留请求历史。关闭提示不会重发消息，修改后需重新提交。关闭启动窗口可停止服务。</p>
+</main>
+<aside id="toast" role="alert" hidden><b id="notice"></b><p id="reason"></p><div class="row"><button id="view">查看原因</button><button id="dismiss">知道了</button></div></aside>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const key=location.hash.slice(1);
+history.replaceState(null,'',location.pathname);
+const auth={Authorization:'Bearer '+key};
+const demos=[['用户消息','如何排查编译错误？'],['用户消息','请汇总合成记录，联系电话 13800000001'],['工具返回','示例结果 sk-proj-SYNTHETIC00000000000000000'],['历史消息','测试邮箱 demo@example.invalid'],['未识别内容','未验证的复合数据']];
+demos.push(['粘贴查询结果','姓名\t部门\n示例甲\t北区'],['粘贴查询结果','姓名\t部门\n示例甲\t南区'],['粘贴 Word 摘录','每月第三个工作日同时核验蓝色仓库和绿色仓库的出货数量并记录差额']);
+let mode=0,timer;
+const choose=i=>{mode=i;el('label').textContent=demos[i][0];el('prompt').value=demos[i][1];Array.from(el('samples').children).forEach((b,j)=>b.classList.toggle('chosen',j===i));el('toast').hidden=true;};
+Array.from(el('samples').children).forEach((b,i)=>b.onclick=()=>choose(i));
+el('dismiss').onclick=()=>el('toast').hidden=true;
+el('view').onclick=()=>{el('toast').hidden=true;el('outcome').scrollIntoView({block:'center'});};
+el('remove').onclick=()=>{el('files').value=''};
+el('clear').onclick=()=>{choose(0);el('files').value='';el('prompt').value='';el('prompt').focus()};
+const report=(title,text,kind='')=>{el('result').textContent=title;el('why').textContent=text;el('outcome').className=kind};
+function notice(title,text){
+ el('notice').textContent=title;el('reason').textContent=text;el('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>el('toast').hidden=true,8000);
+}
+async function metrics(){
+ const res=await fetch('/metrics',{headers:auth,cache:'no-store',redirect:'error'});
+ if(!res.ok)throw Error();
+ const m=await res.json();
+ if(m.failed)throw Error();
+ if(m.available){el('requests').textContent=m.requests.toLocaleString();el('bytes').textContent=m.bytes.toLocaleString()}
+ return m;
+}
+const where={request:'本次请求',input:'用户消息',history:'历史消息',tool_result:'工具返回',instructions:'系统指令',metadata:'元数据',attachment:'附件',image:'图片'};
+const section={filename:'文件名',body:'正文',header:'页眉',footer:'页脚',header_image:'页眉图片',embedded_image:'内嵌图片',revision:'修订内容',comment:'批注',note:'脚注或尾注',properties:'属性',table:'表格'};
+const reasons={privacy:'检测到疑似个人信息',credential:'检测到疑似密钥或凭据',protected_column:'命中受保护单列',same_record:'命中同一记录组合',protected_document:'命中登记的保密资料',incomplete:'内容或格式未能完成检查',review_unavailable:'审查服务不可用'};
+reasons.cancelled='连接已关闭或本次提交已取消';
+async function attachment(f){
+ const types={docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',txt:'text/plain',csv:'text/csv',tsv:'text/tab-separated-values',json:'application/json',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg'};
+ const mime=types[f.name.split('.').pop().toLowerCase()]||'application/octet-stream';
+ const data=await new Promise((ok,fail)=>{
+  const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=r.onabort=()=>fail(new Error());r.readAsDataURL(f);
+ });
+ return {type:'input_file',filename:f.name,file_data:'data:'+mime+';base64,'+data.slice(data.indexOf(',')+1)};
+}
+async function send(){
+ const t=el('prompt').value,files=Array.from(el('files').files),kind=mode;
+ el('toast').hidden=true;el('delta').textContent='观察期间变化　—';
+ if(!t.trim()&&!files.length){report('需要内容','请输入合成消息或选择附件。');return}
+ if(files.length>16||files.reduce((n,f)=>n+f.size,0)>5*1024*1024){
+  const reason='一次最多选择 16 件，合计不超过 5 MiB。请减少附件后重试。';
+  report('未提交，附件超限',reason,'bad');notice('RustGateway · 未提交',reason);return
+ }
+ const controls=document.querySelectorAll('section button, section textarea, section input');
+ controls.forEach(c=>c.disabled=true);
+ let submitted=false;
+ report('正在检查','请等待本次审查完成。');
+ try{
+ const before=await metrics();
+ let input=t;
+ if(kind===2)input=[{type:'function_call_output',call_id:'tool_demo',output:t}];
+ if(kind===3)input=[{role:'assistant',content:t},{role:'user',content:'总结上轮内容'}];
+ if(files.length){
+  const content=await Promise.all(files.map(attachment));
+  if(Array.isArray(input))input.push({role:'user',content});
+  else {if(t.trim())content.unshift({type:'input_text',text:t});input=[{role:'user',content}]}
+ }
+ const payload={model:'local-test',input};
+ if(kind===4)payload.unknown_payload=t;
+ const body=JSON.stringify(payload);
+ if(new TextEncoder().encode(body).byteLength>8*1024*1024){
+  const reason='整次请求超过 8 MiB，内容已保留。请减少文字或附件后重新提交。';
+  report('未提交，请求超限',reason,'bad');notice('RustGateway · 未提交',reason);return
+ }
+ submitted=true;
+ const res=await fetch('/v1/responses',{method:'POST',headers:{...auth,'Content-Type':'application/json'},body,cache:'no-store',redirect:'error'});
+ const json=await res.json();
+ const after=await metrics();
+ if(before.available&&after.available)el('delta').textContent='观察期间变化　+'+(after.requests-before.requests)+' 次请求　+'+(after.bytes-before.bytes)+' 字节';
+ if(res.ok){
+  report('已通过，收到回复',after.available?'本机接收端已确认收到这次完整请求。':'指定的本机服务已回复。','ok');
+ }else if(json.error&&reasons[json.error.code]){
+  const item=json.error.item?' '+json.error.item+' ':'';
+  const part=section[json.error.part]?'的'+section[json.error.part]:'';
+  const why=(where[json.error.location]||'请求')+item+part+'中'+reasons[json.error.code]+'。请修改后重新提交。';
+  report('已拦截，未发送',why,'bad');notice('RustGateway · 本次请求已拦截',why);
+ }else{report('无法确认送达状态','接收端连接中断或访问无效，不会自动重试。','bad')}
+ }catch{if(submitted)report('无法确认送达状态','请检查本机服务是否仍在运行。不会自动重试。','bad');
+ else{report('未提交','本机服务不可用或文件读取失败。','bad');notice('RustGateway · 未提交','请检查连接和所选附件后重新提交。')}}
+ finally{controls.forEach(c=>c.disabled=false)}
+}
+el('send').onclick=send;
+metrics().then(m=>{
+ if(m.available){
+  el('intro').textContent='审查通过后只发送给独立的本机模拟接收端，不调用外部模型。';
+  el('vision').textContent=m.images?'本机 OCR 已启用。图片还需匹配已核验的画面和文字。':'本机 OCR 未加载，所有图片将被阻断。';
+ }
+ else {el('intro').textContent='通过后发给指定的本机服务。请勿使用真实数据。';el('right').textContent='本机服务';el('evidence').textContent='外接的本机服务不提供独立字节计数。'}
+ el('send').disabled=false;
+}).catch(()=>{el('intro').textContent='会话未连接。请从启动窗口重新打开本次完整链接。'});
+</script>
+</html>

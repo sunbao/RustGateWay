@@ -1,0 +1,87 @@
+# Windows x64 离线复验
+
+[源码说明](../README.md) · [验收总表](acceptance.md) · [逐项结果](evidence/gateway-recovery-checks.txt)
+
+以下操作均只使用自有回环接收端和合成样本。在项目根目录执行，准备已缓存的 Cargo.lock 对应依赖。不要对全部测试使用 `--ignored`，其中有需要另行授权的已安装 CLI 用例。
+
+## 核对输入
+
+PowerShell 中先核对 126 项清单。源码包以 Git 中的原始字节计数，换行转换也会改变校验值。
+
+```powershell
+$manifest = "docs/evidence/gateway-recovery-source.sha256"
+if ((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash -ne "10686B00BDE7A89B35B0271B5F899AAADFD7CAD7E281818A2B2C9C32E6ED8A76") { throw "manifest changed" }
+$rows = @(Get-Content -LiteralPath $manifest)
+if ($rows.Count -ne 126) { throw "incomplete manifest" }
+foreach ($row in $rows) {
+    $file = $row.Substring(66)
+    if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $row.Substring(0,64)) { throw "mismatch $file" }
+}
+```
+
+## 使用源码和锁定依赖即可运行
+
+```text
+cargo test --offline --locked
+cargo test --offline --locked --features gateway-tls -- --test-threads=4
+cargo test --offline --locked --features gateway-tls -p rustgateway --lib gateway::serve::tests::content::preupload:: -- --nocapture --test-threads=1
+cargo test --offline --locked -p rustgateway --features gateway-tls --lib --test gateway_config -- --test-threads=1 no_configuration_layer_can_attest request_fields_headers_and_local_policy
+cargo test --offline --locked -p rustgateway --release --features gateway-tls --lib gateway::serve::tests::content::corpus::tls_corpus_five_families_one_hundred_pairs_each -- --ignored --exact --nocapture --test-threads=1
+cargo test --locked --offline --features gateway-tls -p rustgateway --lib gateway::serve::tests::steering -- --nocapture
+```
+
+其中预上传模块含一项存储首跳保护失败测量，最后一条命令含两项共享连接保护失败测量。单看测试退出码会漏掉这些结论。
+
+## 需要额外的离线 OCR 资源
+
+仅在有本项目匹配的离线运行时和模型时执行下面两项及文末的独立脚本。资源目录为 `dist/RustGateway/ocr`，未随此分支提供。缺件时保留未验证状态。以下两项分别测历史、混合附件与旧版附件回归。
+
+```text
+cargo test --locked --offline --features gateway-tls -p rustgateway --lib gateway::serve::tests::content::offline_ocr_checks_pasted_images_word_headers_and_retained_history_over_tls -- --ignored --exact --test-threads=1
+cargo test --locked --offline --features gateway-tls --test attachments -- --ignored --test-threads=1
+```
+
+## 观察计数与通知
+
+预上传用自有测试适配器和独立 TLS 接收端。暂停发送最后一段，补齐后分别在收齐待审、审查结束两个位置暂停网关，确认接收端没有待接连接。恢复后，正常上传比对完整头部、唯一的上游认证头和二进制正文。拒绝时检查独立接收端连接和事件，另区分收到了 TLS 握手但没有应用数据的错证场景。
+
+- 用同一份安全文件核对独立上传、强制整批、范围不明三种合成策略状态。只在策略允许逐份审查、测试适配器能证明每次为完整文件、入口和上游均许可时核对一次送达。多文件同一次模型请求另用文字、查询结果、普通截图和三份 Word 验证。
+- 将 HTTP 传输分块与多个请求对应一个逻辑文件分开。前者验证重组后末块命中，后者验证已声明分片的第一块、重试和后块都被拒。未标明关联关系时，固定逐份策略，去掉适配器的完整文件证明，检查首份、重试、末份均返回 422 且无上游连接。尝试从请求头、表单、本地策略、配置和候选配方声明完整性，逐项核对没有获得该权限。保留同样内容在确认为完整安全文件时只送达一次的对照。
+- 独立存储接收端和模型接收端分别计数，另记存储正文长度。在点击发送前模拟对共享存储的直接 PUT，后续引用被拒也不能冲销先前字节。对照普通同步、网关内获准上传、末段命中、307 首跳与重定向目标。共享 TLS 原组和自动上下文组分别计数。只要任一模型内容已未经审查到达任一接收端，就记为保护失败。
+- 核对独立上传拒绝、当前送达未知、普通模型请求内联附件三种通知。先前上传状态只能条件说明。文件 ID 由同一上游正常返回后再次引用，缺完整内容绑定时仍需拒绝。
+
+并发测量使用发布构建，分别运行 `gateway::serve::tests::dispatch::concurrent` 中的 64 KiB 和 1 MiB 用例各三次。核对每轮原始数组、配对额外延迟、风险拒绝次数和独立接收量。该组单独执行，避免把其他编译任务的耗时混入。
+
+```text
+cargo test --release --locked --offline --features gateway-tls -p rustgateway --lib gateway::serve::tests::dispatch::concurrent:: -- --ignored --nocapture --test-threads=1
+```
+
+在本人已解锁的交互桌面单独执行通知对照。第一条指令有 8 项，显示短暂合成通知，自然到期一项约 8 秒，请勿悬停或提前关闭。第二条指令对比合成长锁屏和结束客户端，不会锁定实际桌面。第三条指令单测同一登录收件箱与 Windows 回环连接关闭发送方向。真实切换账户、真实锁屏、完整进程重启及 macOS 仍需分开取证。
+
+```text
+cargo test --offline --locked --features gateway-tls --bin rustgateway -- --ignored --exact --test-threads=1 win_notice::desktop::tests::current_desktop_eligibility win_notice::tests::owned_popup_distinguishes_unexpected_hide_from_explicit_close notice::gateway::tests::authenticated_gateway_popup_stays_closed notice::gateway::tests::authenticated_upload_popup_fits_and_stays_closed win_notice::tests::real_nonactivating_popup_is_inside_work_area_and_can_be_closed notice::gateway::tests::recovery::a_replacement_native_window_can_only_confirm_the_original_card_once notice::gateway::tests::recovery::old_close_and_timer_messages_do_not_acknowledge_the_next_native_card win_notice::tests::owned_popup_expires_on_its_own_timer
+cargo test --offline --locked --features gateway-tls --bin rustgateway -- --exact --ignored --nocapture notice::gateway::tests::recovery::long_lock_only_expires_when_the_entire_client_retires
+cargo test --offline --locked --features gateway-tls --lib -- --test-threads=1 gateway::serve::tests::notice:: gateway::serve::tests::content::preupload::upload_rejection_survives
+```
+
+### 重建独立的网关检查目录
+
+Windows x64 可用 PowerShell 在项目下生成一个新的检查目录。只复制库测试程序、[检查脚本](../packaging/windows/Check-Gateway.cmd)与离线 OCR。这一步不生成安装程序。脚本核对本轮组件数量，测试集变化时先核实具体增删项。
+
+```powershell
+$out = Join-Path $PWD ("target/gateway-check-" + [guid]::NewGuid().ToString("N"))
+$build = cargo test --release --locked --offline --features gateway-tls -p rustgateway --lib --no-run --message-format=json
+if ($LASTEXITCODE) { throw "build failed" }
+$tests = @($build | ForEach-Object { ConvertFrom-Json -InputObject $_ } | Where-Object {
+    $_.reason -eq "compiler-artifact" -and $_.target.name -eq "rustgateway" -and $_.profile.test -and $_.executable
+})
+if ($tests.Count -ne 1) { throw "expected one test binary" }
+New-Item -ItemType Directory -Path $out | Out-Null
+Copy-Item -LiteralPath $tests[0].executable -Destination "$out/GatewayChecks.exe"
+Copy-Item -LiteralPath dist/RustGateway/ocr -Destination "$out/ocr" -Recurse
+Get-Content -LiteralPath packaging/windows/Check-Gateway.cmd | Set-Content -LiteralPath "$out/Check-Gateway.cmd" -Encoding ascii
+& "$out/Check-Gateway.cmd" --no-pause
+"exit=$LASTEXITCODE"
+```
+
+[当前脚本实测](evidence/gateway-recovery-checks.txt)的首组为 187 项通过、4 项跳过，另行执行混合 OCR 和合成语料。退出码 2 表示三组反例均已重现，包括共享连接 12 次、另一连接自动上下文 6 次、附件直传存储首跳 171 应用字节（含正文 27 字节，模型端为零）。头部字节数可能因临时端口长度而变化。此分支不包含旧版离线包。退出码 1 表示缺件、测量失败或结果与本轮不一致，两者都不能作为设备保护通过的证明。检查脚本仅加载相邻的 OCR 目录。固定哈希的引擎或模型缺失时，即使本机其他目录有完整副本也不能判通过。

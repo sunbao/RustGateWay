@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>RustGateway · 客户端第一阶段验收</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;font:16px/1.65 "Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;color:#152d38;background:#f3f6f6;--teal:#066659;--rust:#a3321c;--rule:#d8e2e3}
+body,h1,h2,p,ol{margin:0}
+a{color:#005f65;text-decoration-thickness:1px;text-underline-offset:4px}
+a:hover{color:#071a21}
+a:focus-visible{outline:3px solid #eb9100;outline-offset:4px}
+.wrap{max-width:1144px;margin:auto;padding:0 40px 42px}
+header,footer,.label,nav{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{padding:22px 0 20px;border-bottom:1px solid #bdced0}
+header b{font-size:20px;letter-spacing:-.3px}
+header span,small,.note,footer{font-size:14px;color:#48606a}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+.hero,section{grid-column:1/-1}
+.hero{padding:25px 0 9px}
+.hero .flag{display:inline-flex;align-items:center;gap:8px;color:var(--rust);font-size:14px;font-weight:700}
+.flag:before{content:'';width:10px;height:10px;background:var(--rust);border-radius:50%}
+h1{font-size:clamp(26px,3.2vw,40px);line-height:1.35;letter-spacing:-.7px;margin:8px 0 10px}
+.hero p{max-width:880px;font-size:17px;color:#304c59}
+article,section{border:1px solid var(--rule);border-radius:14px;background:#fff;padding:22px 26px}
+article{border-top:4px solid var(--teal)}
+article.fail{border-top-color:var(--rust)}
+h2{font-size:19px;line-height:1.5;letter-spacing:.1px}
+.label b{font-size:14px;color:var(--teal)}
+.fail .label b,.fail strong{color:var(--rust)}
+strong{font-family:"Segoe UI","Microsoft YaHei",sans-serif;color:var(--teal);font-weight:650;font-size:36px;line-height:1.3;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+.stat{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap;padding:13px 0 9px;font-size:15px}
+article p{font-size:15px}
+.note{margin-top:14px;border-top:1px solid var(--rule);padding-top:12px}
+.wide{display:grid;grid-template-columns:1fr 1fr;gap:34px}
+.wide h2{margin-bottom:7px}
+.wide>div{min-width:0}
+.wide p{font-size:15px;margin-bottom:8px}
+.wide small{display:block}
+.bars{margin:12px 0}
+.bar{display:grid;grid-template-columns:50px minmax(0,1fr) 66px;align-items:center;gap:10px;margin:7px 0;font-size:14px}
+.bar b{text-align:right;font-variant-numeric:tabular-nums}
+.track,.track i{height:12px;border-radius:3px;display:block}
+.track{background:#e7eeee;position:relative}
+.track i{background:#c55234}
+.track:after{content:'';position:absolute;left:25%;width:2px;background:#152d38;top:-4px;bottom:-4px}
+ul{padding-left:1.2em;margin:8px 0 0}
+li{font-size:15px;margin-bottom:7px;padding-left:1px}
+nav{justify-content:flex-start;gap:10px 24px;border-top:1px solid var(--rule);margin-top:16px;padding-top:14px;font-size:15px}
+footer{padding-top:17px}
+code{font-family:Consolas,monospace;overflow-wrap:anywhere}
+@media(max-width:830px){.wrap{padding:0 21px 30px}main,.wide{grid-template-columns:1fr;gap:15px}header{align-items:flex-start;flex-direction:column;gap:3px;padding:15px 0}.hero{padding:18px 0 6px}.hero p{font-size:16px}.wide>div+div{border-top:1px solid var(--rule);padding-top:17px}article,section{padding:17px 18px}strong{font-size:32px}.bar{gap:6px}}
+@media(max-width:420px){.wrap{padding-inline:14px}nav{gap:9px 18px}.bar{grid-template-columns:46px minmax(0,1fr) 61px}.stat{font-size:14px}.label{gap:4px 11px}}
+@media print{body{background:white}.wrap{max-width:none;padding:0}article,section{break-inside:avoid}*{print-color-adjust:exact}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><b>RustGateway</b><span>客户端第一阶段 &nbsp; / &nbsp; Windows x64 &nbsp; / &nbsp; 2027-01-01</span></header>
+<main>
+<div class="hero"><span class="flag">全量验收失败</span>
+<h1>两条路径仍可绕过审查，暂不能部署到员工终端</h1>
+<p>共享加密连接能直接提交模型内容，附件也可能在点击发送前传到存储端。以下均为本机合成实验。真实应用接入保持关闭，普通登录、查询和同步不在产品范围内。</p></div>
+<article class="fail">
+<div class="label"><h2>发送前直传附件</h2><b>首个接收端已收到数据</b></div>
+<div class="stat"><strong>171 字节</strong><span>存储端实收，含 27 字节正文</span></div>
+<p>模型端收到 0 字节，网关记录 0 个事件。稍后提交文件引用被拒，已经传到存储端的内容无法撤回。</p>
+<div class="note">独立计数的普通同步为 144 字节。AC-007、AC-081、NFR-005 未通过。</div>
+</article>
+<article class="fail">
+<div class="label"><h2>共享加密连接</h2><b>模型输入未审就送达</b></div>
+<div class="stat"><strong>12 / 12</strong><span>摘要、查询结果、草稿和预上传</span></div>
+<p>隔离入口监听可用、许可撤销、停止监听时各送达 4 次。另一条连接上，自动项目规则和压缩摘要又分别直达 3 次。</p>
+<div class="note">普通业务对照正常。直连期间未持续运行调度循环。AC-009、AC-081、NFR-005 未通过。</div>
+</article>
+<article>
+<div class="label"><h2>经过网关的模型请求</h2><b>合成样本通过</b></div>
+<div class="stat"><strong>500 / 500</strong><span>风险请求全部被拒，上游零连接</span></div>
+<p>另有 500 条普通模型请求各送达一次。五类样本覆盖隐私、凭据、登记单列、同记录组合和受限文档短语。</p>
+<div class="note">另测历史图片、工具回填和独立上传。合成样本无法估计真实业务的漏检率。</div>
+</article>
+<article>
+<div class="label"><h2>网关内的无标记分片</h2><b>缺完整文件证明即拒绝</b></div>
+<div class="stat"><strong>0 / 0 / 0</strong><span>首份、重试、末份的存储端字节</span></div>
+<p>修复前同一组三次实收 469、469、458 字节。修复后均返回 422。能核实为完整安全文件的对照仅送达一次。</p>
+<div class="note">只有测试适配器可提供证明。请求、本地配置及候选配方均不能自行授权。</div>
+</article>
+<section class="wide">
+<div><h2>历史额外延迟高于建议值</h2>
+<p>本轮未重测。历史基线采用 10 路并发、64 KiB 纯文本。每轮 100 对直连与经网关请求，按配对差值计算 P95，单位为毫秒。</p>
+<div class="bars"><div class="bar"><span>第 1 轮</span><div class="track"><i style="width:58.9205%"></i></div><b>117.841</b></div>
+<div class="bar"><span>第 2 轮</span><div class="track"><i style="width:79.5355%"></i></div><b>159.071</b></div>
+<div class="bar"><span>第 3 轮</span><div class="track"><i style="width:96.263%"></i></div><b>192.526</b></div></div>
+<small>黑线表示 50 毫秒建议值。测量包含本机 TLS 建连，不含外部模型生成回复的时间。</small></div>
+<div><h2>还缺哪些证据</h2>
+<ul><li>本机网关 23 / 30 项有组件证据。4 款应用、29 个功能项均列为不支持自动接入、未覆盖。</li>
+<li>设备出口 0 / 23。清单内强制经网关、解析规则损坏后禁止直连仍未证实。</li>
+<li>Windows 真实多用户切换及原进程退出后的未读恢复仍缺证。</li>
+<li>macOS 两种架构仅通过编译检查。企业管理保留在设计阶段。</li></ul></div>
+</section>
+<section class="wide">
+<div><h2>原登录仍在时，未读提示可以恢复</h2>
+<p>Windows 当前桌面 8 项通过。显示线程退出后可换线程恢复，已确认关闭的提示不再显示。合成锁屏超过 10 秒，运行中的收件箱恢复 2 条，退役后恢复 0 条。</p>
+<small>10 秒为停机等待上限。仅进程内保存提示信息，不留待发副本，不自动重发。</small></div>
+<div><h2>网关工作线程异常退出后停发</h2>
+<p>模拟一条工作线程异常退出，已批准但尚未写出的另一条请求返回 503，上游零连接。原登录仍可核实的风险拒绝，才可以在连接半关闭后补记操作和原因。</p>
+<small>未验证线程卡死或整个客户端被强行终止时仍能提示。</small></div>
+</section>
+<section class="wide">
+<div><h2>同一次请求里的多份附件</h2>
+<p>文字、查询结果、截图和三份 Word 一起提交。全部安全时原样送达一次。只把最后一份换成页眉含风险图片或文件损坏的版本，两次都在连接上游前停止。</p>
+<small>风险命中返回 403，无法完成检查返回 422。</small></div>
+<div><h2>提前单独上传的文件</h2>
+<p>测试入口允许逐份上传且能确认文件完整时，第二份被拦截不会撤回先前获准的文件。要求整批审查却拿不到全批，或无法确认上传范围时，连安全首份和重试也会拒绝。</p>
+<small>只有测试适配器可独立上传。真实应用的首次提交点仍待核实。</small></div>
+</section>
+<section><h2>离线复验</h2>
+<p>默认构建 115 项通过，启用网关后 368 项通过，两组有重叠。独立脚本 <code>Check-Gateway.cmd</code> 单列三组反例，实测退出码 2，表示已重现保护失败。退出码 1 表示检查未完成。</p>
+<nav aria-label="验收材料"><a href="gateway-coverage.html">查看应用与功能清单</a><a href="gateway-recovery-checks.txt">命令与实测记录</a><a href="gateway-recovery-source.sha256">源码清单</a><a href="gateway-timing.json">历史计时</a><a href="../validation.md">复验说明</a></nav>
+</section>
+</main>
+<footer><span>隔离联调记录 · 无实时设备数据</span><span>代码与资源清单 &nbsp; 10686B00…E6ED8A76</span></footer>
+</div>
+</body>
+</html>
