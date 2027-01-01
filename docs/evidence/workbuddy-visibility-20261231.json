@@ -1,0 +1,76 @@
+{
+  "scope": "workbuddy-windows-original-model-visibility",
+  "version": "WB-NET-02/v1",
+  "method": "read_only_without_capture",
+  "local": {
+    "timestamp": "2026-12-31T22:00:08.1468002+08:00",
+    "current_desktop": {
+      "unique_running_paths": 1,
+      "version": "5.14.2.0",
+      "signed_by_tencent": true
+    },
+    "review_binary_present": true,
+    "review_binary_sha256": "c54ffef27438f4aba4757262da610b4d77b8dc70c31c765e0a3ec50f241b89c8",
+    "integration_process_count": 0,
+    "profile_filename_counts": {
+      "workspace_named_service_json": 0,
+      "project_temp_named_service_json": 0
+    },
+    "current_user_wininet_manual_proxy_enable": 1,
+    "system_hosts_summary": {
+      "project_marker": false,
+      "limited_vendor_name_matches": 0,
+      "limited_vendor_loopback_matches": 0
+    },
+    "ipv4_loopback_or_any_tcp_443": 0,
+    "ipv6_loopback_or_any_tcp_443": 0,
+    "is_elevated_admin": false
+  },
+  "product_registration": {
+    "timestamp": "2026-12-31T22:04:50.4187544+08:00",
+    "windows_installed_programs_registry_branches": 4,
+    "inaccessible_entries": 0,
+    "workbuddy_display_name_matches": 1,
+    "ioa_display_name_matches": 0,
+    "ioa_registrations_at_least_11_8_1": 0,
+    "wininet_proxy_enable": 1,
+    "wininet_proxy_server_value_name_present": true,
+    "manual_proxy_value_read": false,
+    "proxy_contacted": false
+  },
+  "controls": {
+    "build_index_sha256_match": true,
+    "shipped_readme_matches_integration_doc": true,
+    "previous_evidence_sha256": "075C8ED9D3215E28210D1A013F16E612B41192B3F40E217F88EDF0419075AB25",
+    "previous_evidence_hash_match": true
+  },
+  "limits": {
+    "checked_hosts_names": "workbuddy.cn, workbuddy.ai, codebuddy.cn, codebuddy.ai and their subdomains, plus copilot.tencent.com only",
+    "profile_search": "service.json filename only in workspace and project-specific tool temp directory; no system-wide search",
+    "installed_product_scope": "display name in HKCU and HKLM Uninstall branches including WOW6432Node; no assertion about unregistered deployments",
+    "proxy_scope": "WinINet manual enable flag and presence of value name only, no address or proxy credentials",
+    "trusted_inspection_profile_provided": false,
+    "verified_model_only_first_hop": null,
+    "original_client_accepts_inspection_endpoint": null,
+    "original_model_protocol_compatible": null,
+    "third_party_pre_send_interface_confirmed": false
+  },
+  "actions": {
+    "application_started_by_this_check": false,
+    "application_configuration_changed": false,
+    "hosts_or_system_network_changed": false,
+    "proxy_or_trust_changed": false,
+    "traffic_collected": false,
+    "credentials_read": false,
+    "private_key_file_opened": false,
+    "service_contact_for_test": false,
+    "test_prompts_sent": 0
+  },
+  "outcome": {
+    "body_visibility": "unverified",
+    "network_path_under_rustgateway": "not_established",
+    "request_count_at_external_recipient": null,
+    "upstream_application_bytes": null,
+    "model_reply": null
+  }
+}

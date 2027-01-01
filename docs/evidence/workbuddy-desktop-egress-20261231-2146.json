@@ -1,0 +1,61 @@
+{
+  "scope": "windows-workbuddy-desktop-network-preflight",
+  "version": "WB-NET-01/v1",
+  "startup": {
+    "timestamp": "2026-12-31T21:46:52.5020077+08:00",
+    "check_sha256": "0c989aee05c58fa8b2b8b450c5b30731d6c706a22c80cc5b7838d611436d98c5",
+    "shortcut_default_no_arguments": true,
+    "startup_by_test": true,
+    "official_launcher_pid": 15964,
+    "app_root_pids": [
+      8144
+    ],
+    "parent_match": true,
+    "visible_window": true,
+    "version": "5.14.2.0",
+    "publisher_valid": true,
+    "is_admin": false,
+    "bfe": "Running",
+    "project_driver_signature": "NotSigned",
+    "driver_service_key_present": false,
+    "known_review_processes": 0,
+    "read_only_check": {
+      "app_id": true,
+      "application": "WorkBuddy",
+      "filters_applied": 0,
+      "filters_prepared": 4,
+      "identity": "verified",
+      "mode": "read_only",
+      "protected": false,
+      "wfp": "driver_unavailable"
+    }
+  },
+  "recheck": {
+    "timestamp": "2026-12-31T21:48:22.3466042+08:00",
+    "driver_service_query_exit": 1060,
+    "ipv4_loopback_or_any_443": 0,
+    "ipv6_loopback_or_any_443": 0,
+    "root_alive": true,
+    "read_only_check": {
+      "app_id": true,
+      "application": "WorkBuddy",
+      "filters_applied": 0,
+      "filters_prepared": 4,
+      "identity": "verified",
+      "mode": "read_only",
+      "protected": false,
+      "wfp": "driver_unavailable"
+    }
+  },
+  "trial": {
+    "test_questions_sent": 0,
+    "risk_samples_sent": 0,
+    "intercepted_body": false,
+    "request_sender_pid": null,
+    "upstream_application_bytes": null,
+    "upstream_request_count": null,
+    "original_model_reply": null,
+    "approval_before_first_hop": "unverified",
+    "stopped_at": "no_active_rustgateway_egress_path"
+  }
+}

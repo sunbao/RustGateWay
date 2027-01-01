@@ -1,0 +1,4 @@
+{"app_id":true,"application":"WorkBuddy","filters_applied":0,"filters_prepared":4,"identity":"verified","mode":"read_only","protected":false,"wfp":"driver_unavailable"}
+{"filters_applied":0,"foreign_image_rejected":true,"ipv4":true,"ipv6":true,"mode":"loopback_source","protected":false}
+{"application_bytes":0,"foreign_source":"rejected_before_read","protected":false}
+{"ipv4":"rejected_without_redirect","ipv6":"rejected_without_redirect","layer_schema":"access_denied","mode":"negative_control","protected":false}

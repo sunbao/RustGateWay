@@ -1,0 +1,31 @@
+[package]
+name = "rustgateway-ne"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[[bin]]
+name = "RustGatewayNE"
+path = "src/main.rs"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+rustgateway = { path = "..", features = ["tls-review"] }
+block2 = "0.6"
+objc2 = "0.6"
+objc2-system-extensions = "0.3"
+dispatch2 = "0.3"
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std", "NSArray", "NSData", "NSDictionary", "NSError", "NSString", "NSObject", "NSBundle", "NSPathUtilities"
+] }
+objc2-network-extension = { version = "0.3", default-features = false, features = ["std", "block2"] }
+
+[profile.release]
+panic = "abort"
+debug = 0
+strip = "debuginfo"
+
+[profile.dev]
+debug = 0

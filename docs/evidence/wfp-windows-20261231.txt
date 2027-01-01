@@ -1,0 +1,17 @@
+[A] Local Windows checks. No live redirection.
+RustGateway  |  WorkBuddy  |  Windows x64
+本次只读复验未接管 WorkBuddy，未审查真实消息。
+[1] 已核对腾讯签名和 Windows 应用标识
+[2] 内存中准备了 4 条过滤规则，本次写入系统 0 条。
+[3] 未检测到可用的双栈接管组件
+[4] IPv4 和 IPv6 普通本机连接均被拒绝，核验未消耗消息字节。
+[5] 读取系统过滤层字段的权限不足，该项未验证。
+
+[B] Offline WFP callback tests. Simulated kernel services.
+
+running 8 tests
+........
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+
+
+Checks finished. No driver was installed. Live interception is NOT verified.

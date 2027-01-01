@@ -1,0 +1,4 @@
+{"application_bytes":0,"case":"last_chunk","connections":0,"decision":"privacy","location":"input","passed":true,"reply_verified":false,"requests":0}
+{"application_bytes":0,"connections":0,"passed":true,"probe":"notice_closed","requests":0}
+{"application_bytes":0,"case":"retry","connections":0,"decision":"privacy","location":"input","passed":true,"reply_verified":false,"requests":0}
+{"application_bytes":798,"cases":22,"gateway_pid":18376,"passed":true,"protected":false,"receiver_pid":16540,"requests":4,"scope":"synthetic_private_hosts_tls","system_changes":0}

@@ -1,0 +1,36 @@
+openai 2.17.0
+responses HTTP 200 upstream messages 1 bytes 186
+tool HTTP 403 upstream messages 0 bytes 0
+tool-document HTTP 200 upstream messages 1 bytes 2250
+tool-header-image HTTP 403 upstream messages 0 bytes 0
+tool-spreadsheet HTTP 200 upstream messages 1 bytes 7896
+tool-hidden-sheet HTTP 403 upstream messages 0 bytes 0
+tool-approved-image HTTP 200 upstream messages 1 bytes 20570
+tool-image-privacy HTTP 403 upstream messages 0 bytes 0
+chat HTTP 200 upstream messages 1 bytes 201
+history HTTP 403 upstream messages 0 bytes 0
+upload-docx HTTP 200 upstream messages 1 bytes 1814
+upload-private-word HTTP 403 upstream messages 0 bytes 0
+upload-enrolled-word HTTP 403 upstream messages 0 bytes 0
+opaque-file-id HTTP 422 upstream messages 0 bytes 0
+responses-stream HTTP 200 upstream messages 1 bytes 215
+chat-stream HTTP 200 upstream messages 1 bytes 253
+embedding HTTP 200 upstream messages 1 bytes 194
+embedding-private HTTP 403 upstream messages 0 bytes 0
+anthropic 0.39.0
+messages HTTP 200 upstream messages 1 bytes 247
+messages-stream HTTP 200 upstream messages 1 bytes 286
+messages-risk HTTP 403 upstream messages 0 bytes 0
+messages-tool HTTP 403 upstream messages 0 bytes 0
+
+websocket-client 1.9.0
+normal response response.completed messages 1 bytes 175
+tool response privacy messages 0 bytes 0
+repeated response privacy messages 0 bytes 0
+same-row response same_record messages 0 bytes 0
+corrected response response.completed messages 1 bytes 191
+
+live receiver  HTTP 200  requests 1
+old port now owned by a different synthetic receiver
+first HTTP 503 repeat HTTP 503 metrics failed True
+replacement connections 0  bytes 0

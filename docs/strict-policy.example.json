@@ -1,0 +1,171 @@
+{
+  "example_only": true,
+  "schema_version": 2,
+  "policy_id": "device-strict",
+  "revision": 2,
+  "scope": {
+    "platforms": ["windows", "macos"],
+    "device_wide": true,
+    "identities": "all_including_admin_and_services",
+    "applications": "all",
+    "ports": "all",
+    "ip_versions": [4, 6],
+    "transports": "all",
+    "include_loopback_model_apis": true,
+    "role_bypass": false,
+    "user_pause": false
+  },
+  "connection": {
+    "default": "DENY",
+    "unverified_destination": "DENY",
+    "unresolved_mixed_use": "DENY",
+    "unknown_protocol": "DENY",
+    "on_inspector_failure": "DENY_MODEL_AND_UNKNOWN",
+    "on_policy_invalid_or_expired": "RECOVERY_ONLY",
+    "conflict": "DENY",
+    "allow_generic_tunnels": false,
+    "rules": [
+      {
+        "id": "NET-AI-01",
+        "service_profile": "example-approved-model",
+        "destination": "model.example.invalid",
+        "transport": "tcp",
+        "port": 443,
+        "action": "REQUIRE_REVIEW",
+        "adapters": ["responses_http", "chat_completions_http", "responses_websocket"],
+        "require_verified_adapter": true,
+        "on_uninspectable": "DENY"
+      },
+      {
+        "id": "NET-OPS-01",
+        "service_profile": "example-dedicated-update-service",
+        "destination": "updates.example.invalid",
+        "caller_profile": "approved-update-service",
+        "transport": "tcp",
+        "port": 443,
+        "action": "ALLOW_RESTRICTED_NON_AI",
+        "require_isolated_purpose": true,
+        "inspect_content": false
+      }
+    ]
+  },
+  "model": {
+    "mode": "REVIEW_EACH_REQUEST",
+    "before_first_application_byte": true,
+    "require_complete_message": true,
+    "require_all_parts_supported": true,
+    "require_all_nodes_reviewed": true,
+    "review_at_first_upload": true,
+    "batch_boundary": "EACH_COMPLETE_LOGICAL_REQUEST",
+    "when_whole_batch_required_but_unavailable": "BLOCK_BEFORE_FIRST_UPLOAD",
+    "bind_approval_to": ["account", "destination", "operation", "exact_content", "policy_snapshot", "expiry"],
+    "recheck_retries_and_redirects": true,
+    "recheck_each_stream_message": true,
+    "max_decoded_message_bytes": 8388608,
+    "decoded_message_budget_scope": "TEXT_AND_ENVELOPE",
+    "max_total_buffer_bytes": 134217728,
+    "attachment_limits": {
+      "max_top_level_files": 16,
+      "max_file_bytes": 33554432,
+      "max_expanded_bytes_per_request": 134217728,
+      "max_objects_per_request": 1024,
+      "max_container_depth": 4,
+      "max_pages_per_request": 100,
+      "max_frames_per_request": 100,
+      "max_pixels_per_image": 24000000,
+      "max_pixels_per_request": 120000000,
+      "review_timeout_seconds": 30
+    },
+    "on_incomplete_review": "BLOCK",
+    "on_ambiguous_record": "BLOCK",
+    "on_encrypted_or_corrupt_attachment": "BLOCK",
+    "on_timeout_or_limit": "BLOCK",
+    "on_unverified_external_reference": "BLOCK",
+    "on_unknown_format": "BLOCK",
+    "on_any_finding": "BLOCK",
+    "on_clean_and_approved": "ALLOW_ONCE",
+    "detectors": [
+      {"id": "DLP-CREDENTIAL", "type": "credentials_and_private_keys"},
+      {"id": "DLP-PRIVACY", "type": "personal_information"},
+      {"id": "DLP-CONFIDENTIAL", "type": "labels_terms_and_document_fingerprints"},
+      {"id": "DLP-RECORD", "type": "registered_fields_and_same_record_tuples"},
+      {"id": "DLP-IMAGE", "type": "offline_ocr_and_visual_review"}
+    ]
+  },
+  "content_review": {
+    "require_verified_extractor": true,
+    "inspect_embedded_objects": true,
+    "inspect_metadata": true,
+    "inspect_text_and_rendered_pages": true,
+    "on_missing_required_check": "BLOCK",
+    "images": {
+      "local_only": true,
+      "required_ocr_languages": ["zh", "en"],
+      "inspect_each_page_and_frame": true,
+      "inspect_originals_and_thumbnails": true,
+      "review_barcodes_and_qr": true,
+      "require_review_of_non_text_risks": true,
+      "apply_same_rules_to_recognized_text": true,
+      "on_empty_uncertain_or_partial_ocr": "BLOCK"
+    },
+    "documents": {
+      "index": "example-protected-documents",
+      "match": ["original_bytes", "normalized_content", "protected_spans", "registered_short_phrases"],
+      "example_span_characters": 24,
+      "on_any_protected_match": "BLOCK"
+    },
+    "records": {
+      "index": "example-customers",
+      "require_same_source_row": true,
+      "require_same_output_record": true,
+      "allow_join_across_files": false,
+      "independent_privacy_detection": true,
+      "rules": [
+        {"id": "FIELD-01", "match": "SINGLE", "columns": ["客户号"], "preserve_leading_zeroes": true},
+        {"id": "TUPLE-01", "match": "ALL_IN_SAME_RECORD", "columns": ["姓名", "手机号"]}
+      ]
+    }
+  },
+  "blocked_request": {
+    "action": "TERMINATE_BEFORE_SEND",
+    "replay": false,
+    "rewrite": false,
+    "user_resubmission": "REVIEW_AS_NEW",
+    "notification": {
+      "placement": "BOTTOM_RIGHT_OF_WORK_AREA",
+      "audience": "ORIGINATING_USER_ONLY",
+      "show": ["application", "blocked_operation", "safe_location", "reason_category", "next_step"],
+      "actions": ["VIEW_REASON", "DISMISS"],
+      "on_unavailable": "KEEP_BLOCKED_AND_MARK_UNREAD",
+      "on_close_or_timeout": "KEEP_BLOCKED"
+    }
+  },
+  "privacy": {
+    "inspection_scope": "approved_ai_services_only",
+    "external_classification": false,
+    "persist_content": false,
+    "persist_credentials": false,
+    "persist_full_urls": false,
+    "persist_ocr_text": false,
+    "persist_original_images": false,
+    "persist_source_rows": false,
+    "audit_fields": [
+      "event_id", "time", "application_id", "service_category", "source_category",
+      "rule_id", "action", "reason_code", "revision", "elapsed_ms"
+    ],
+    "local_retention_days": 7,
+    "upload_content_to_management": false
+  },
+  "managed_activation": {
+    "require_signature": true,
+    "require_tenant_and_device_match": true,
+    "require_valid_time_window": true,
+    "require_increasing_revision": true,
+    "require_current_indexes": true,
+    "require_compatible_extractors_and_ocr": true,
+    "activate_policy_and_dependencies_atomically": true,
+    "require_self_test": true,
+    "allow_local_relaxation": false,
+    "offline": "USE_LAST_VALID_UNEXPIRED"
+  }
+}

@@ -1,0 +1,8 @@
+Synthetic conversations with a temporary empty home and local provider.
+The installed Codex CLI may retry a blocked request. Please wait.
+Codex CLI | ephemeral local provider | synthetic receiver
+case result attempts connections bytes reply
+normal ALLOW 1 1 36822 true
+sensitive BLOCK 6 0 0 false
+corrected ALLOW 1 1 36820 true
+VERIFIED Codex CLI only. Desktop traffic unchanged.

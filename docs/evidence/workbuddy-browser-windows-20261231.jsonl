@@ -1,0 +1,7 @@
+{"application_bytes":161,"case":"normal","decision":"allowed","location":"request","passed":true,"requests":1,"scope":"WorkBuddy_embedded_browser_only","signed_image_verified":true,"source_pid":10628}
+{"application_bytes":0,"case":"risk","decision":"privacy","location":"input","passed":true,"requests":0,"scope":"WorkBuddy_embedded_browser_only","signed_image_verified":true,"source_pid":10628}
+{"application_bytes":0,"case":"retry","decision":"privacy","location":"input","passed":true,"requests":0,"scope":"WorkBuddy_embedded_browser_only","signed_image_verified":true,"source_pid":10628}
+{"application_bytes":0,"case":"history","decision":"privacy","location":"history","passed":true,"requests":0,"scope":"WorkBuddy_embedded_browser_only","signed_image_verified":true,"source_pid":10628}
+{"application_bytes":0,"case":"tool","decision":"credential","location":"tool_result","passed":true,"requests":0,"scope":"WorkBuddy_embedded_browser_only","signed_image_verified":true,"source_pid":10628}
+{"application_bytes":159,"case":"edited","decision":"allowed","location":"request","passed":true,"requests":1,"scope":"WorkBuddy_embedded_browser_only","signed_image_verified":true,"source_pid":10628}
+{"application_bytes":320,"browser_receipts_verified":true,"cases":6,"passed":true,"protected":false,"requests":2,"scope":"WorkBuddy_embedded_browser_only","signed_image_verified":true}

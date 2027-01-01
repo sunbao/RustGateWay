@@ -1,0 +1,21 @@
+Chrome | isolated profile | RustGateway demo | local OCR on
+Case                      status    receiver request delta    byte delta
+ordinary                    200              1                185
+three-documents-risk        403              0                  0
+three-documents-clear       200              1              26190
+hidden-sheet                403              0                  0
+late-risk-75011             403              0                  0
+2800000-CJK-retained        unsent           0                  0
+corrected                   200              1                185
+phone                       403              0                  0
+tool                        403              0                  0
+history                     403              0                  0
+unknown                     422              0                  0
+same-record                 403              0                  0
+different-record            200              1                191
+protected-excerpt           403              0                  0
+pasted-key                  403              0                  0
+pasted-encoded-payload      422              0                  0
+corrected                   200              1                185
+All submitted decisions and receipt deltas checked. Oversized input stayed in the editor.
+Every blocked notice was dismissed. Cumulative counts remained unchanged on dismissal.

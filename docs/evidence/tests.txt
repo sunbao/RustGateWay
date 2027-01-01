@@ -1,0 +1,162 @@
+Windows x86_64-pc-windows-gnu | Rust 1.101.0 | Cargo.lock | offline
+cargo fmt --all -- --check                           PASS
+cargo clippy --offline --locked --all-targets -D warnings   PASS
+cargo test --locked --offline --jobs 2 --no-fail-fast -- --include-ignored --test-threads=1 --nocapture
+93 passed, 0 failed, 0 ignored
+
+macOS aarch64-apple-darwin and x86_64-apple-darwin
+cargo check and clippy --all-targets -D warnings     PASS
+Native runtime, integration tests and UI on macOS    NOT RUN
+
+Sanitized test runner output. Build paths, executable hashes and intentionally injected counter mismatches omitted.
+
+Running unittests src/lib.rs
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+Running unittests src/main.rs
+test bench::entry::a_late_byte_invalidates_the_barrier_even_if_request_counts_match ...
+ok
+test bench::entry::extra_latency_uses_pairs_before_sorting ... ok
+test notice::tests::coalesce_only_the_known_cli_operation_and_recent_reason ... ok
+test notice::tests::local_submissions_do_not_share_a_retry_identity ... ok
+test notice::tests::upstream_failure_never_claims_zero_delivery ... ok
+test win_notice::tests::real_nonactivating_popup_is_inside_work_area_and_can_be_closed ... visible=true, detail=true, right gap=18, bottom gap=18, closed=true
+ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+Running tests/agent.rs
+test chat_calls_are_rechecked_and_unknown_structures_stop ... ok
+test client_json_identifiers_and_utf8_instructions_are_not_exempt ... ok
+test full_agent_request_and_description_inside_nested_tools ... ok
+test function_arguments_and_tool_results_are_checked_on_later_turns ... ok
+test only_valid_current_turn_times_and_canonical_ids_are_typed ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+
+Running tests/attachments.rs
+test adjacent_paragraphs_in_one_section_do_not_hide_a_protected_excerpt ... ok
+test complete_visual_reference_still_requires_ocr_every_time ... ok
+test csv_tsv_json_and_filenames_are_not_opaque ... ok
+test document_section_is_reported_without_original_content ... ok
+test every_xlsx_sheet_even_hidden_rows_and_columns_are_reviewed ... ok
+test identifies_header_image_separately_from_body_and_filename ... ok
+test last_attachment_header_phone_across_runs_blocks_entire_batch ... ok
+test no_runtime_or_remote_reference_is_incomplete ... ok
+test normal_mixed_request_goes_to_receiver_once_intact ... ok
+test offline_text_from_pixels_and_word_header_is_inspected ... ok
+test opaque_office_package_fields_never_get_a_free_pass ... ok
+test renamed_and_copied_portions_of_either_registered_document_match ... ok
+test review_accepted_and_original_revision_views ... ok
+test structured_tool_output_shares_the_request_attachment_budget ... ok
+test unknown_corrupted_encrypted_or_wrong_type_never_goes_upstream ... ok
+test visual_reference_never_authorizes_extra_frames_or_uninspected_metadata ... ok
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.14s
+
+Running tests/boundaries.rs
+test credential_headers_protect_rows_without_enrollment ... ok
+test disconnect_after_a_complete_upload_cancels_before_release ... ok
+test embedded_tool_fields_keep_their_semantics ... ok
+test expiry_or_loss_of_destination_never_releases_an_approved_body ... ok
+test fields_and_filenames_keep_column_semantics ... ok
+test opaque_columns_and_tool_arguments_are_not_authorized_as_plain_text ... ok
+test origin_disappearing_during_review_and_endpoint_loss_at_release_are_final ... ok
+test provider_numbers_are_checked_before_rounding_or_forwarding ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.96s
+
+Running tests/codex_cli.rs
+test desktop_distribution_can_be_checked_without_a_path_or_shell_lookup ... ok
+test real_offline_cli_with_empty_home_has_positive_and_retry_evidence ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 42.16s
+
+Running tests/context.rs
+test clear_prose_and_pasted_natural_language_labels ... ok
+test escaped_data_and_unexamined_encodings_never_sneak_through ... ok
+test explicitly_encoded_opaque_payloads_must_use_a_supported_attachment_field ... ok
+test normalization_preserves_raw_table_boundaries_and_document_composition ... ok
+test normalize_escapes_before_decoding_and_recheck_nested_results ... ok
+test pasted_authorization_and_chinese_assignments_have_their_own_risk_class ... ok
+test separators_in_the_first_mobile_digits_are_not_lost ... ok
+test tokens_connection_strings_and_numbers_wrapped_across_lines ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.98s
+
+Running tests/corpus.rs
+test five_families_of_one_hundred_positive_and_negative_controls ... privacy safe=100 detected=100 false_blocks=0 wrong_category=0
+credential safe=100 detected=100 false_blocks=0 wrong_category=0
+protected_column safe=100 detected=100 false_blocks=0 wrong_category=0
+same_record safe=100 detected=100 false_blocks=0 wrong_category=0
+protected_document safe=100 detected=100 false_blocks=0 wrong_category=0
+ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.79s
+
+Running tests/egress.rs
+test approved_request_arrives_exactly_once_and_returns_the_real_response ... ok
+test chunked_writes_are_reviewed_as_one_message ... ok
+test first_turn_allowed_second_tool_call_and_its_retry_blocked ... ok
+test history_instructions_tool_results_and_metadata_are_all_reviewed ... ok
+test inspector_unavailable_blocks_even_a_clean_input ... ok
+test malformed_framing_and_interrupted_body_never_open_upstream ... ok
+test sensitive_last_fragment_never_releases_headers_or_body ... ok
+test unidentified_and_ambiguous_messages_fail_closed ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.40s
+
+Running tests/entry.rs
+test a_ten_request_burst_can_queue_while_eight_reviews_are_waiting_for_a_tail ... ok
+test changed_or_removed_profile_inputs_freeze_the_session_until_reenrolled ... ok
+test explicit_local_adapter_uses_only_the_fixed_port_and_strips_the_local_access_token ... ok
+test installed_demo_and_explicit_profile_both_use_the_enrolled_snapshot ... ok
+test interactive_demo_measures_its_real_upstream_and_never_exposes_inputs ... ok
+test missing_source_never_activates_partial_policy_or_prints_file_paths ... ok
+test page_submits_the_full_message_or_explicitly_rejects_it ... ok
+test redirected_regular_startup_does_not_expose_a_launch_secret ... ok
+test rejects_unknown_fields_duplicates_paths_and_failed_batch_registration ... ok
+test the_current_launch_credential_cannot_be_submitted_as_content ... ok
+test websocket_and_non_http_traffic_never_inherit_a_prior_decision ... ok
+test websocket_holds_all_fragments_and_reviews_each_message_on_same_connection ... ok
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.61s
+
+Running tests/framing.rs
+test concatenated_truncated_or_oversized_gzip_has_no_egress ... ok
+test gzip_is_decoded_bounded_and_reviewed_before_any_forward ... ok
+test redirect_response_never_replays_to_an_alternate_peer ... ok
+test simultaneous_incomplete_and_valid_messages_have_separate_approval ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.35s
+
+Running tests/providers.rs
+test background_embeddings_include_last_item_and_do_not_accept_token_ids ... ok
+test messages_text_blocks_history_and_opaque_content ... ok
+test messages_tool_chain_is_all_or_nothing ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.47s
+
+Running tests/records.rs
+test an_encoding_header_does_not_establish_a_mapping_to_the_registered_columns ... ok
+test approved_aliases_work_only_for_the_declared_field ... ok
+test bullet_lists_of_explicit_arguments_are_not_csv_rows ... ok
+test column_order_normalization_and_independent_privacy ... ok
+test field_aliases_are_explicit_and_record_boundaries_survive_quoting ... ok
+test independent_single_column_keeps_leading_zeroes ... ok
+test long_plain_text_still_checks_the_very_last_token ... ok
+test rejects_partial_bad_or_missing_indexes ... ok
+test same_name_different_rows_and_three_part_tuple ... ok
+test text_embedded_in_an_actual_tool_result_is_compared_to_the_index ... ok
+test token_checks_keep_raw_and_normalized_boundaries_for_multiple_indexes ... ok
+test typed_phone_columns_still_match_after_cleanup ... ok
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.21s
+
+Running tests/streaming.rs
+test cut_off_response_does_not_trigger_a_second_http_message ... ok
+test sends_the_first_event_while_upstream_is_still_waiting_for_the_second ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+Running tests/upload.rs
+test first_upload_hop_approved_exactly_once_after_last_part ... ok
+test initial_upload_denied_before_any_external_object_or_message ... ok
+test multipart_with_extra_field_or_missing_terminator_never_passes ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.88s
+
+Running tests/verification.rs
+test binary_runs_a_measured_isolated_roundtrip_without_echoing_inputs ... ok
+test performance_harness_measures_real_decisions_with_counts ... ok
+test unknown_commands_do_not_start_a_listener_or_echo_untrusted_text ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.99s
+
+Doc-tests rustgateway
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

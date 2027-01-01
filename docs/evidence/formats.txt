@@ -1,0 +1,17 @@
+clear expected 200 actual 200 upstream 1 182 OK
+plain-key expected 403 actual 403 upstream 0 0 OK
+auth expected 403 actual 403 upstream 0 0 OK
+cn-password expected 403 actual 403 upstream 0 0 OK
+plain-phone expected 403 actual 403 upstream 0 0 OK
+space-phone expected 403 actual 403 upstream 0 0 OK
+one-hyphen expected 403 actual 403 upstream 0 0 OK
+cn-mask expected 200 actual 200 upstream 1 182 OK
+clear-example expected 200 actual 200 upstream 1 196 OK
+opaque-labelled expected 422 actual 422 upstream 0 0 OK
+opaque-json expected 422 actual 422 upstream 0 0 OK
+fullwidth-percent expected 403 actual 403 upstream 0 0 OK
+safe-example expected 200 actual 200 upstream 1 191 OK
+neutral expected 200 actual 200 upstream 1 177 OK
+safe-text expected 200 actual 200 upstream 1 194 OK
+phone-normalized expected 403 actual 403 upstream 0 0 OK
+mismatches 0

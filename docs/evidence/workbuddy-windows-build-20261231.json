@@ -1,0 +1,49 @@
+{
+  "host": "Windows x64",
+  "agent_model_proven": false,
+  "active_filters": 0,
+  "tests": [
+    {
+      "profile": "all",
+      "passed": 119,
+      "failed": 0,
+      "ignored": 9
+    },
+    {
+      "profile": "default",
+      "passed": 107,
+      "failed": 0,
+      "ignored": 7
+    }
+  ],
+  "artifacts": [
+    {
+      "name": "RustGateway-HTTPS-x64.zip",
+      "sha256": "6c72a537fbf0d0781d2f08680f982c0db3c1575eb6ea2b23d071e439c2c51b15"
+    },
+    {
+      "name": "RustGateway-HTTPS-x64\\bin\\RustGateway.exe",
+      "sha256": "ff21b44c75e3234277bf1054769e7e426e234eedc4d467c7e395129f31e95a2c"
+    },
+    {
+      "name": "RustGateway-HTTPS-x64\\bin\\WorkBuddy-Local.exe",
+      "sha256": "30eafc518ee3896fa0c7788d8bf7fda182de10fe1203e809c1d2fcc81a7b539b"
+    },
+    {
+      "name": "WorkBuddy-Integration-x64\\WorkBuddy-Review.exe",
+      "sha256": "c54ffef27438f4aba4757262da610b4d77b8dc70c31c765e0a3ec50f241b89c8"
+    },
+    {
+      "name": "WorkBuddy-WFP-x64\\unsigned\\RustGatewayWfp.unsigned.sys",
+      "sha256": "af076c09de5b454089e66f574c4abb3b9ca944015706a03a55f623100f578362"
+    }
+  ],
+  "workbuddy_browser": {
+    "first_release_sha256": "6356944b1e127f4060b424344e47fc878b87b584f99bbbb570b3f7a1019de936",
+    "first_release_cases": 6,
+    "first_release_receipts": 2,
+    "first_release_denials": 4,
+    "final_archive": "timed_out_before_local_page_request",
+    "final_archive_cases": 0
+  }
+}

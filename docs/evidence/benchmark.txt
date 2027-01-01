@@ -1,0 +1,169 @@
+Single machine, same local synthetic test and policy on both binaries.
+Each 64 KiB workload has 100 samples per group per run. Each 1 MiB group has 10.
+Paired extra P95 uses the same burst and caller slot before sorting.
+Run order: baseline-1, current-1, current-2, baseline-2, baseline-3, current-3.
+The current version also measures paired extra latency and exact barrier bytes. Each block below is an observed run.
+
+--- current-1 ---
+Synthetic loopback only. Run on an idle desktop.
+Checking the review engine and the full local entry separately.
+concurrency=10 text_bytes=65536 rounds=10 profile=synthetic language=en
+allow n=100 inspection_p50_ms=2.527 inspection_p95_ms=3.695 inspection_p99_ms=5.156 roundtrip_p95_ms=19.215 active_req_per_s=435.2
+block n=100 inspection_p50_ms=2.892 inspection_p95_ms=4.184 inspection_p99_ms=5.855 roundtrip_p95_ms=9.645 active_req_per_s=508.9
+allowed=100 rejected=100 upstream_requests=100 approved_bytes=6569700 blocked_bytes=0 barrier_verified=true
+concurrency=10 text_bytes=65536 rounds=10 profile=synthetic language=zh
+allow n=100 inspection_p50_ms=8.296 inspection_p95_ms=11.248 inspection_p99_ms=11.772 roundtrip_p95_ms=37.740 active_req_per_s=260.5
+block n=100 inspection_p50_ms=7.224 inspection_p95_ms=9.043 inspection_p99_ms=9.903 roundtrip_p95_ms=17.468 active_req_per_s=266.9
+allowed=100 rejected=100 upstream_requests=100 approved_bytes=6569700 blocked_bytes=0 barrier_verified=true
+concurrency=10 text_bytes=1048576 rounds=1 profile=synthetic language=en
+allow n=10 inspection_p50_ms=31.046 inspection_p95_ms=44.032 inspection_p99_ms=44.032 roundtrip_p95_ms=77.383 active_req_per_s=65.7
+block n=10 inspection_p50_ms=36.479 inspection_p95_ms=72.784 inspection_p99_ms=72.784 roundtrip_p95_ms=79.498 active_req_per_s=67.8
+allowed=10 rejected=10 upstream_requests=10 approved_bytes=10487390 blocked_bytes=0 barrier_verified=true
+entry workers=8 concurrency=10 launch_to_ready_ms=1211.678
+measuring text_bytes=65536 language=en rounds=10
+entry text_bytes=65536 language=en n=100 direct_p95_ms=5.576 entry_p95_ms=26.070 p95_difference_ms=20.494 paired_extra_p95_ms=24.399 reject_p95_ms=12.958
+entry_allowed=100 entry_blocked=100 upstream_requests=100 blocked_bytes=0 barrier_verified=true
+approved_wire_bytes=6569700 barrier_wire_bytes=671 barrier_byte_delta_verified=true
+measuring text_bytes=65536 language=zh rounds=10
+entry text_bytes=65536 language=zh n=100 direct_p95_ms=14.708 entry_p95_ms=46.138 p95_difference_ms=31.430 paired_extra_p95_ms=44.442 reject_p95_ms=24.503
+entry_allowed=100 entry_blocked=100 upstream_requests=100 blocked_bytes=0 barrier_verified=true
+approved_wire_bytes=6569700 barrier_wire_bytes=671 barrier_byte_delta_verified=true
+measuring text_bytes=1048576 language=en rounds=1
+entry text_bytes=1048576 language=en n=10 direct_p95_ms=17.341 entry_p95_ms=124.112 p95_difference_ms=106.771 paired_extra_p95_ms=111.955 reject_p95_ms=118.949
+entry_allowed=10 entry_blocked=10 upstream_requests=10 blocked_bytes=0 barrier_verified=true
+approved_wire_bytes=10487390 barrier_wire_bytes=671 barrier_byte_delta_verified=true
+
+--- current-2 ---
+Synthetic loopback only. Run on an idle desktop.
+Checking the review engine and the full local entry separately.
+concurrency=10 text_bytes=65536 rounds=10 profile=synthetic language=en
+allow n=100 inspection_p50_ms=2.441 inspection_p95_ms=3.529 inspection_p99_ms=4.355 roundtrip_p95_ms=28.515 active_req_per_s=406.8
+block n=100 inspection_p50_ms=2.843 inspection_p95_ms=4.480 inspection_p99_ms=9.058 roundtrip_p95_ms=8.796 active_req_per_s=622.1
+allowed=100 rejected=100 upstream_requests=100 approved_bytes=6569700 blocked_bytes=0 barrier_verified=true
+concurrency=10 text_bytes=65536 rounds=10 profile=synthetic language=zh
+allow n=100 inspection_p50_ms=8.505 inspection_p95_ms=11.258 inspection_p99_ms=11.960 roundtrip_p95_ms=26.517 active_req_per_s=288.7
+block n=100 inspection_p50_ms=7.278 inspection_p95_ms=8.683 inspection_p99_ms=9.653 roundtrip_p95_ms=19.397 active_req_per_s=329.6
+allowed=100 rejected=100 upstream_requests=100 approved_bytes=6569700 blocked_bytes=0 barrier_verified=true
+concurrency=10 text_bytes=1048576 rounds=1 profile=synthetic language=en
+allow n=10 inspection_p50_ms=29.661 inspection_p95_ms=35.006 inspection_p99_ms=35.006 roundtrip_p95_ms=86.173 active_req_per_s=84.2
+block n=10 inspection_p50_ms=35.398 inspection_p95_ms=48.650 inspection_p99_ms=48.650 roundtrip_p95_ms=72.001 active_req_per_s=86.1
+allowed=10 rejected=10 upstream_requests=10 approved_bytes=10487390 blocked_bytes=0 barrier_verified=true
+entry workers=8 concurrency=10 launch_to_ready_ms=1018.379
+measuring text_bytes=65536 language=en rounds=10
+entry text_bytes=65536 language=en n=100 direct_p95_ms=108.593 entry_p95_ms=23.779 p95_difference_ms=-84.814 paired_extra_p95_ms=18.526 reject_p95_ms=14.052
+entry_allowed=100 entry_blocked=100 upstream_requests=100 blocked_bytes=0 barrier_verified=true
+approved_wire_bytes=6569700 barrier_wire_bytes=671 barrier_byte_delta_verified=true
+measuring text_bytes=65536 language=zh rounds=10
+entry text_bytes=65536 language=zh n=100 direct_p95_ms=2.907 entry_p95_ms=38.853 p95_difference_ms=35.946 paired_extra_p95_ms=36.658 reject_p95_ms=24.752
+entry_allowed=100 entry_blocked=100 upstream_requests=100 blocked_bytes=0 barrier_verified=true
+approved_wire_bytes=6569700 barrier_wire_bytes=671 barrier_byte_delta_verified=true
+measuring text_bytes=1048576 language=en rounds=1
+entry text_bytes=1048576 language=en n=10 direct_p95_ms=18.940 entry_p95_ms=143.648 p95_difference_ms=124.708 paired_extra_p95_ms=138.584 reject_p95_ms=117.940
+entry_allowed=10 entry_blocked=10 upstream_requests=10 blocked_bytes=0 barrier_verified=true
+approved_wire_bytes=10487390 barrier_wire_bytes=671 barrier_byte_delta_verified=true
+
+--- current-3 ---
+Synthetic loopback only. Run on an idle desktop.
+Checking the review engine and the full local entry separately.
+concurrency=10 text_bytes=65536 rounds=10 profile=synthetic language=en
+allow n=100 inspection_p50_ms=2.521 inspection_p95_ms=3.538 inspection_p99_ms=3.681 roundtrip_p95_ms=27.287 active_req_per_s=386.2
+block n=100 inspection_p50_ms=2.771 inspection_p95_ms=4.052 inspection_p99_ms=7.219 roundtrip_p95_ms=10.291 active_req_per_s=404.8
+allowed=100 rejected=100 upstream_requests=100 approved_bytes=6569700 blocked_bytes=0 barrier_verified=true
+concurrency=10 text_bytes=65536 rounds=10 profile=synthetic language=zh
+allow n=100 inspection_p50_ms=8.141 inspection_p95_ms=10.570 inspection_p99_ms=11.582 roundtrip_p95_ms=36.480 active_req_per_s=219.9
+block n=100 inspection_p50_ms=7.159 inspection_p95_ms=8.554 inspection_p99_ms=10.354 roundtrip_p95_ms=16.871 active_req_per_s=219.8
+allowed=100 rejected=100 upstream_requests=100 approved_bytes=6569700 blocked_bytes=0 barrier_verified=true
+concurrency=10 text_bytes=1048576 rounds=1 profile=synthetic language=en
+allow n=10 inspection_p50_ms=29.554 inspection_p95_ms=32.265 inspection_p99_ms=32.265 roundtrip_p95_ms=179.788 active_req_per_s=39.7
+block n=10 inspection_p50_ms=35.046 inspection_p95_ms=44.640 inspection_p99_ms=44.640 roundtrip_p95_ms=72.503 active_req_per_s=88.4
+allowed=10 rejected=10 upstream_requests=10 approved_bytes=10487390 blocked_bytes=0 barrier_verified=true
+entry workers=8 concurrency=10 launch_to_ready_ms=975.897
+measuring text_bytes=65536 language=en rounds=10
+entry text_bytes=65536 language=en n=100 direct_p95_ms=6.865 entry_p95_ms=26.607 p95_difference_ms=19.742 paired_extra_p95_ms=25.893 reject_p95_ms=13.964
+entry_allowed=100 entry_blocked=100 upstream_requests=100 blocked_bytes=0 barrier_verified=true
+approved_wire_bytes=6569700 barrier_wire_bytes=671 barrier_byte_delta_verified=true
+measuring text_bytes=65536 language=zh rounds=10
+entry text_bytes=65536 language=zh n=100 direct_p95_ms=138.628 entry_p95_ms=40.900 p95_difference_ms=-97.728 paired_extra_p95_ms=39.121 reject_p95_ms=24.801
+entry_allowed=100 entry_blocked=100 upstream_requests=100 blocked_bytes=0 barrier_verified=true
+approved_wire_bytes=6569700 barrier_wire_bytes=671 barrier_byte_delta_verified=true
+measuring text_bytes=1048576 language=en rounds=1
+entry text_bytes=1048576 language=en n=10 direct_p95_ms=18.638 entry_p95_ms=126.603 p95_difference_ms=107.965 paired_extra_p95_ms=114.715 reject_p95_ms=128.695
+entry_allowed=10 entry_blocked=10 upstream_requests=10 blocked_bytes=0 barrier_verified=true
+approved_wire_bytes=10487390 barrier_wire_bytes=671 barrier_byte_delta_verified=true
+
+--- baseline-1 ---
+Synthetic loopback only. Run on an idle desktop.
+Checking the review engine and the full local entry separately.
+concurrency=10 text_bytes=65536 rounds=10 profile=synthetic language=en
+allow n=100 inspection_p50_ms=2.581 inspection_p95_ms=3.691 inspection_p99_ms=4.032 roundtrip_p95_ms=25.766 active_req_per_s=352.3
+block n=100 inspection_p50_ms=2.897 inspection_p95_ms=6.762 inspection_p99_ms=9.771 roundtrip_p95_ms=10.295 active_req_per_s=492.5
+allowed=100 rejected=100 upstream_requests=100 approved_bytes=6569700 blocked_bytes=0 barrier_verified=true
+concurrency=10 text_bytes=65536 rounds=10 profile=synthetic language=zh
+allow n=100 inspection_p50_ms=17.881 inspection_p95_ms=22.293 inspection_p99_ms=27.755 roundtrip_p95_ms=41.752 active_req_per_s=115.0
+block n=100 inspection_p50_ms=10.331 inspection_p95_ms=13.449 inspection_p99_ms=16.381 roundtrip_p95_ms=26.637 active_req_per_s=243.1
+allowed=100 rejected=100 upstream_requests=100 approved_bytes=6569700 blocked_bytes=0 barrier_verified=true
+concurrency=10 text_bytes=1048576 rounds=1 profile=synthetic language=en
+allow n=10 inspection_p50_ms=32.976 inspection_p95_ms=46.608 inspection_p99_ms=46.608 roundtrip_p95_ms=74.574 active_req_per_s=80.6
+block n=10 inspection_p50_ms=46.015 inspection_p95_ms=76.819 inspection_p99_ms=76.819 roundtrip_p95_ms=82.054 active_req_per_s=84.1
+allowed=10 rejected=10 upstream_requests=10 approved_bytes=10487390 blocked_bytes=0 barrier_verified=true
+entry workers=8 concurrency=10 launch_to_ready_ms=1030.414
+entry text_bytes=65536 language=en n=100 direct_p95_ms=93.918 entry_p95_ms=18.771 p95_difference_ms=-75.147 reject_p95_ms=14.078
+entry_allowed=100 entry_blocked=100 upstream_requests=100 blocked_bytes=0 barrier_verified=true
+entry text_bytes=65536 language=zh n=100 direct_p95_ms=6.403 entry_p95_ms=66.039 p95_difference_ms=59.636 reject_p95_ms=35.425
+entry_allowed=100 entry_blocked=100 upstream_requests=100 blocked_bytes=0 barrier_verified=true
+entry text_bytes=1048576 language=en n=10 direct_p95_ms=29.496 entry_p95_ms=124.462 p95_difference_ms=94.966 reject_p95_ms=122.539
+entry_allowed=10 entry_blocked=10 upstream_requests=10 blocked_bytes=0 barrier_verified=true
+
+--- baseline-2 ---
+Synthetic loopback only. Run on an idle desktop.
+Checking the review engine and the full local entry separately.
+concurrency=10 text_bytes=65536 rounds=10 profile=synthetic language=en
+allow n=100 inspection_p50_ms=2.511 inspection_p95_ms=3.981 inspection_p99_ms=5.410 roundtrip_p95_ms=24.155 active_req_per_s=410.4
+block n=100 inspection_p50_ms=2.929 inspection_p95_ms=4.781 inspection_p99_ms=7.041 roundtrip_p95_ms=11.673 active_req_per_s=622.6
+allowed=100 rejected=100 upstream_requests=100 approved_bytes=6569700 blocked_bytes=0 barrier_verified=true
+concurrency=10 text_bytes=65536 rounds=10 profile=synthetic language=zh
+allow n=100 inspection_p50_ms=17.925 inspection_p95_ms=21.018 inspection_p99_ms=22.546 roundtrip_p95_ms=43.937 active_req_per_s=147.7
+block n=100 inspection_p50_ms=9.800 inspection_p95_ms=12.883 inspection_p99_ms=13.564 roundtrip_p95_ms=23.610 active_req_per_s=266.2
+allowed=100 rejected=100 upstream_requests=100 approved_bytes=6569700 blocked_bytes=0 barrier_verified=true
+concurrency=10 text_bytes=1048576 rounds=1 profile=synthetic language=en
+allow n=10 inspection_p50_ms=33.693 inspection_p95_ms=71.173 inspection_p99_ms=71.173 roundtrip_p95_ms=90.587 active_req_per_s=63.6
+block n=10 inspection_p50_ms=47.227 inspection_p95_ms=78.793 inspection_p99_ms=78.793 roundtrip_p95_ms=109.408 active_req_per_s=79.4
+allowed=10 rejected=10 upstream_requests=10 approved_bytes=10487390 blocked_bytes=0 barrier_verified=true
+entry workers=8 concurrency=10 launch_to_ready_ms=1047.729
+entry text_bytes=65536 language=en n=100 direct_p95_ms=3.859 entry_p95_ms=17.540 p95_difference_ms=13.681 reject_p95_ms=13.678
+entry_allowed=100 entry_blocked=100 upstream_requests=100 blocked_bytes=0 barrier_verified=true
+entry text_bytes=65536 language=zh n=100 direct_p95_ms=129.655 entry_p95_ms=70.875 p95_difference_ms=-58.780 reject_p95_ms=40.166
+entry_allowed=100 entry_blocked=100 upstream_requests=100 blocked_bytes=0 barrier_verified=true
+entry text_bytes=1048576 language=en n=10 direct_p95_ms=17.814 entry_p95_ms=224.224 p95_difference_ms=206.410 reject_p95_ms=127.768
+entry_allowed=10 entry_blocked=10 upstream_requests=10 blocked_bytes=0 barrier_verified=true
+
+--- baseline-3 ---
+Synthetic loopback only. Run on an idle desktop.
+Checking the review engine and the full local entry separately.
+concurrency=10 text_bytes=65536 rounds=10 profile=synthetic language=en
+allow n=100 inspection_p50_ms=2.490 inspection_p95_ms=4.332 inspection_p99_ms=4.729 roundtrip_p95_ms=24.829 active_req_per_s=213.3
+block n=100 inspection_p50_ms=3.013 inspection_p95_ms=4.692 inspection_p99_ms=7.603 roundtrip_p95_ms=9.659 active_req_per_s=590.9
+allowed=100 rejected=100 upstream_requests=100 approved_bytes=6569700 blocked_bytes=0 barrier_verified=true
+concurrency=10 text_bytes=65536 rounds=10 profile=synthetic language=zh
+allow n=100 inspection_p50_ms=18.623 inspection_p95_ms=22.668 inspection_p99_ms=25.766 roundtrip_p95_ms=50.583 active_req_per_s=138.0
+block n=100 inspection_p50_ms=9.993 inspection_p95_ms=12.151 inspection_p99_ms=12.832 roundtrip_p95_ms=23.269 active_req_per_s=256.0
+allowed=100 rejected=100 upstream_requests=100 approved_bytes=6569700 blocked_bytes=0 barrier_verified=true
+concurrency=10 text_bytes=1048576 rounds=1 profile=synthetic language=en
+allow n=10 inspection_p50_ms=33.378 inspection_p95_ms=65.015 inspection_p99_ms=65.015 roundtrip_p95_ms=91.329 active_req_per_s=78.7
+block n=10 inspection_p50_ms=46.263 inspection_p95_ms=77.869 inspection_p99_ms=77.869 roundtrip_p95_ms=89.587 active_req_per_s=63.1
+allowed=10 rejected=10 upstream_requests=10 approved_bytes=10487390 blocked_bytes=0 barrier_verified=true
+entry workers=8 concurrency=10 launch_to_ready_ms=972.410
+entry text_bytes=65536 language=en n=100 direct_p95_ms=13.111 entry_p95_ms=26.132 p95_difference_ms=13.021 reject_p95_ms=13.525
+entry_allowed=100 entry_blocked=100 upstream_requests=100 blocked_bytes=0 barrier_verified=true
+entry text_bytes=65536 language=zh n=100 direct_p95_ms=5.545 entry_p95_ms=74.319 p95_difference_ms=68.774 reject_p95_ms=37.508
+entry_allowed=100 entry_blocked=100 upstream_requests=100 blocked_bytes=0 barrier_verified=true
+entry text_bytes=1048576 language=en n=10 direct_p95_ms=16.243 entry_p95_ms=128.316 p95_difference_ms=112.073 reject_p95_ms=126.708
+entry_allowed=10 entry_blocked=10 upstream_requests=10 blocked_bytes=0 barrier_verified=true
+
+--- current attachments ---
+Windows | warm serial loopback | full entry including connection and response | sample attachments
+word-ocr-allow payload_bytes=26056 n=20 p50_ms=136.67 p95_ms=145.99 upstream=20 bytes=523680
+word-ocr-privacy payload_bytes=30802 n=20 p50_ms=181.41 p95_ms=199.25 upstream=0 bytes=0
+xlsx-allow payload_bytes=7656 n=20 p50_ms=7.11 p95_ms=9.96 upstream=20 bytes=155660
+xlsx-hidden payload_bytes=7668 n=20 p50_ms=5.82 p95_ms=9.35 upstream=0 bytes=0
+Gateway process peak working set throughout this run: 53.71 MiB

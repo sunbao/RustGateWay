@@ -1,0 +1,80 @@
+[package]
+name = "rustgateway"
+version = "0.1.0"
+edition = "2024"
+publish = false
+default-run = "rustgateway"
+
+[features]
+# Separate from the ordinary desktop build. No activation on startup.
+workbuddy-trial = []
+tls-review = ["dep:rustls", "dep:webpki", "dep:webpki-roots", "dep:zeroize"]
+tls-lab = ["tls-review", "dep:rcgen"]
+workbuddy-source = ["dep:zeroize"]
+workbuddy-local = ["workbuddy-source"]
+workbuddy-agent = ["workbuddy-local", "dep:socket2"]
+workbuddy-routed = ["workbuddy-source", "tls-review", "dep:socket2"]
+workbuddy-tls = ["workbuddy-trial", "workbuddy-routed"]
+
+[dependencies]
+rustls = { version = "0.23", optional = true, default-features = false, features = ["std", "ring", "tls12"] }
+rcgen = { version = "0.14", optional = true, default-features = false, features = ["ring", "zeroize"] }
+webpki-roots = { version = "1", optional = true }
+webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["std"], optional = true }
+zeroize = { version = "1.8", optional = true }
+base64 = "0.22"
+csv = "1.4"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+getrandom = "0.3"
+hmac = "0.12"
+httparse = "1.10"
+memchr = "2"
+regex = "1.12"
+roxmltree = "0.21"
+serde = "1"
+serde_json = "1"
+sha2 = "0.10"
+tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+unicode-normalization = "0.1"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[target.'cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))'.dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-20"] }
+
+[target.'cfg(windows)'.dependencies]
+socket2 = { version = "0.6", optional = true }
+windows-sys = { version = "0.101", features = [
+    "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_System_LibraryLoader", "Win32_UI_HiDpi", "Win32_UI_Shell",
+    "Win32_NetworkManagement_WindowsFilteringPlatform", "Win32_Networking_WinSock",
+    "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip",
+    "Win32_Security_WinTrust", "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Threading", "Win32_System_IO", "Win32_System_Rpc",
+    "Win32_System_Services", "Win32_Storage_FileSystem",
+    "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis",
+    "Win32_System_RemoteDesktop", "Win32_System_SystemInformation",
+] }
+
+[profile.release]
+strip = true
+debug = 0
+
+[profile.dev]
+debug = 0
+
+[[bin]]
+name = "rustgateway"
+path = "src/main.rs"
+
+[[bin]]
+name = "workbuddy-wfp"
+path = "windows/wfp/main.rs"
+
+[lib]
+path = "src/lib.rs"
+
+[[test]]
+name = "wfp_classify"
+path = "windows/wfp/driver.rs"

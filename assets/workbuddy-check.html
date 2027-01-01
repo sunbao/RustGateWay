@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RustGateway · WorkBuddy 本机复验</title>
+<style>
+:root{color-scheme:light dark;font:15px/1.7 system-ui,sans-serif}
+body{margin:6vw auto;padding:0 6vw;max-width:650px}
+h1{font-size:23px;line-height:1.35;margin:.35em 0}
+p,small{opacity:.8}ol{padding:0;list-style:none}li{padding:11px 0;border-top:1px solid #89898955}
+strong{color:#168873}b{display:block;padding:12px 0}span{float:right}
+</style>
+<small>RustGateway　/　Windows 本机验证</small>
+<h1>WorkBuddy 内置浏览器</h1>
+<p>仅使用合成消息和本机模拟接收端。此页不验证 Agent 对话或云端模型。</p>
+<ol id="rows"></ol><b id="state">正在验证…</b>
+<script>
+const headers={"Content-Type":"application/json",Authorization:"Bearer @SESSION@"};
+const privacy="phone 13800000001";
+const steps=[
+["普通消息","ordinary",200],
+["风险消息",privacy,403],
+["原样重试",privacy,403],
+["自动附带历史",[{role:"assistant",content:privacy},{role:"user",content:"ordinary"}],403],
+["工具回填",[{role:"user",content:"ordinary"},{type:"function_call_output",call_id:"call_1",output:"sk-proj-SYNTHETIC00000000000000000"}],403],
+["修改后重交","edited",200]];
+const statusLine=document.getElementById("state");
+(async()=>{
+ let count=0;
+ for(const [label,input,status] of steps){
+  const r=await fetch("/v1/responses",{method:"POST",headers,credentials:"omit",cache:"no-store",redirect:"error",body:JSON.stringify({model:"local",input})});
+  const v=await r.json();
+  if(r.status!==status || (status===200 ? v.id!=="local-"+(++count) : v.error?.type!=="review"))throw Error();
+  const row=document.createElement("li"), result=document.createElement("span");
+  result.textContent=status===200?"已收回执":"已阻断";
+  row.append(result,label);
+  document.getElementById("rows").append(row);
+  await new Promise(resolve=>setTimeout(resolve,400));
+ }
+ const r=await fetch("/complete",{cache:"no-store",credentials:"omit",redirect:"error"});
+ if(!r.ok)throw Error();
+ statusLine.textContent="6 项通过，接收端仅收到 2 条，4 次拒绝均为 0 字节。";
+})().catch(()=>{statusLine.textContent="验证未完成，请查看本机检查结果。";});
+</script></html>

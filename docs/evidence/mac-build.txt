@@ -1,0 +1,12 @@
+RustGateway
+x86_64 minos 13.3 type 2 loads ['/usr/lib/libSystem.B.dylib'] signature-command False
+arm64 minos 13.3 type 2 loads ['/usr/lib/libSystem.B.dylib'] signature-command True
+LIEF CPU_TYPE.X86_64 FILE_TYPE.EXECUTE deployment [13, 3, 0]
+LIEF CPU_TYPE.ARM64 FILE_TYPE.EXECUTE deployment [13, 3, 0]
+libonnxruntime.1.20.1.dylib
+x86_64 minos 13.3 type 6 loads ['/System/Library/Frameworks/CoreML.framework/Versions/A/CoreML', '/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation', '/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation', '/usr/lib/libiconv.2.dylib', '/usr/lib/libc++.1.dylib', '/usr/lib/libSystem.B.dylib', '/usr/lib/libobjc.A.dylib'] signature-command False
+arm64 minos 13.3 type 6 loads ['/System/Library/Frameworks/CoreML.framework/Versions/A/CoreML', '/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation', '/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation', '/usr/lib/libiconv.2.dylib', '/usr/lib/libc++.1.dylib', '/usr/lib/libSystem.B.dylib', '/usr/lib/libobjc.A.dylib'] signature-command True
+LIEF CPU_TYPE.X86_64 FILE_TYPE.DYLIB deployment [13, 3, 0]
+LIEF CPU_TYPE.ARM64 FILE_TYPE.DYLIB deployment [13, 3, 0]
+macOS artifact checked files 33 bytes 28921528
+Native execution on macOS: NOT TESTED

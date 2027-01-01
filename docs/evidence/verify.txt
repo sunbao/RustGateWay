@@ -1,0 +1,68 @@
+Synthetic data only. No system traffic is redirected.
+The popup check briefly opens a card at the bottom right.
+RustGateway | isolated local receiver, synthetic data only
+case decision status upstream_connections upstream_bytes reason
+normal ALLOW 200 1 179 allowed
+clean-tools ALLOW 200 1 388 allowed
+pending WAIT 0 0 0
+late BLOCK 403 0 0 privacy
+tool-pending WAIT 0 0 0
+tool BLOCK 403 0 0 credential
+retry BLOCK 403 0 0 credential
+history BLOCK 403 0 0 privacy
+visible=true, detail=true, right gap=18, bottom gap=18, closed=true
+notice-closed WAIT 0 0 0
+unknown BLOCK 422 0 0 incomplete
+malformed BLOCK 422 0 0 incomplete
+unavailable BLOCK 503 0 0 review_unavailable
+expired BLOCK 503 0 0 review_unavailable
+destination-lost BLOCK 503 0 0 review_unavailable
+cancelled BLOCK 409 0 0 cancelled
+numeric-control BLOCK 403 0 0 privacy
+embedded-tool BLOCK 403 0 0 privacy
+corrected ALLOW 200 1 179 allowed
+protected-document BLOCK 403 0 0 protected_document
+single-column BLOCK 403 0 0 protected_column
+same-record BLOCK 403 0 0 same_record
+different-record ALLOW 200 1 191 allowed
+opaque-reference BLOCK 422 0 0 incomplete
+encoding-control ALLOW 200 1 196 allowed
+key-assignment BLOCK 403 0 0 credential
+password-assignment BLOCK 403 0 0 credential
+pasted-auth BLOCK 403 0 0 credential
+mobile-spaces BLOCK 403 0 0 privacy
+mobile-hyphen BLOCK 403 0 0 privacy
+wide-escapes BLOCK 403 0 0 privacy
+opaque-encoding BLOCK 422 0 0 incomplete
+encoded-object BLOCK 422 0 0 incomplete
+chat ALLOW 200 1 239 allowed
+messages ALLOW 200 1 237 allowed
+embeddings BLOCK 403 0 0 privacy
+upload-ok ALLOW 200 1 1761 allowed
+upload-pending WAIT 0 0 0
+upload-privacy BLOCK 403 0 0 privacy
+tool-batch ALLOW 200 1 4178 allowed
+tool-batch-risk BLOCK 403 0 0 privacy
+two-word ALLOW 200 1 4030 allowed
+last-header BLOCK 403 0 0 privacy
+revision BLOCK 403 0 0 privacy
+comment BLOCK 403 0 0 privacy
+incomplete-file BLOCK 422 0 0 incomplete
+same-word-row BLOCK 403 0 0 same_record
+different-word-row ALLOW 200 1 6031 allowed
+spreadsheet ALLOW 200 1 7788 allowed
+hidden-sheet BLOCK 403 0 0 same_record
+hidden-cell BLOCK 403 0 0 privacy
+formula BLOCK 422 0 0 incomplete
+leading-zeros BLOCK 403 0 0 protected_column
+image-unknown BLOCK 422 0 0 incomplete
+approved-visual ALLOW 200 1 20472 allowed
+pixels-privacy BLOCK 403 0 0 privacy
+last-header-image BLOCK 403 0 0 privacy
+approved-header-image ALLOW 200 1 26168 allowed
+socket-normal ALLOW 200 1 179 allowed
+socket-pending WAIT 0 0 0
+socket-late BLOCK 403 0 0 credential
+socket-retry BLOCK 403 0 0 credential
+socket-corrected ALLOW 200 1 179 allowed
+VERIFIED 16 allowed, 41 rejected, blocked upstream bytes = 0
