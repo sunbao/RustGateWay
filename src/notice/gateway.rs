@@ -7,14 +7,11 @@ use rustgateway::gateway::notices::Status;
 use rustgateway::gateway::notices::{self, Notice, Notices, Queue, Session};
 #[cfg(test)]
 use rustgateway::gateway::notices::{CAPACITY, OPERATIONS, REASONS};
+#[cfg(any(windows, test))]
+use std::sync::Arc;
 #[cfg(test)]
 use std::time::Instant;
-use std::{
-    io,
-    sync::{Arc, mpsc},
-    thread,
-    time::Duration,
-};
+use std::{io, sync::mpsc, thread, time::Duration};
 
 const UNREAD: &str = "本机模型入口 · 未读";
 
@@ -35,19 +32,19 @@ impl From<Notice> for Card {
     }
 }
 
-struct Inbox {
-    queue: Queue,
+pub(super) struct Inbox {
+    pub(super) queue: Queue,
     visible: bool,
 }
 
 #[derive(Clone, Copy)]
-enum View {
+pub(super) enum View {
     Visible,
     Dismissed,
     Lost,
 }
 
-trait Desktop {
+pub(super) trait Desktop {
     fn available(&self) -> bool;
     fn show(&mut self, card: Card) -> bool;
     fn state(&mut self) -> View;
@@ -83,7 +80,7 @@ fn start_with(spawn: impl FnOnce(Inbox) -> io::Result<()>) -> io::Result<(Notice
 // The mailbox lives on a different thread from the fallible window loop.
 // A scoped borrow prevents two renderers, a stale acknowledgment, or an HWND
 // from a previous attempt from ever taking ownership of the next card.
-fn start_display(
+pub(super) fn start_display(
     mut display: impl FnMut(&mut Inbox) + Send + 'static,
 ) -> io::Result<(Notices, Session)> {
     start_with(|mut inbox| {
@@ -140,7 +137,7 @@ fn start_display(
 impl Inbox {
     // At most one card can be on screen. A failed presentation or temporary
     // owner mismatch leaves it pending, even if the window has to be recreated.
-    fn poll(&mut self, ui: &mut impl Desktop) -> bool {
+    pub(super) fn poll(&mut self, ui: &mut impl Desktop) -> bool {
         if self.queue.status().retired() {
             ui.hide();
             return false;

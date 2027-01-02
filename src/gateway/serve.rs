@@ -759,15 +759,18 @@ impl LocalGateway {
 
     /// Bind both ordinary notices and deferred risk counts to one mailbox.
     /// A subsequent gateway cannot adopt the previous callback's sender.
-    #[cfg(windows)]
     pub fn run_on_desktop(
         self,
         notices: super::notices::Notices,
         report: impl FnMut(&str),
     ) -> io::Result<()> {
         let notices = Arc::new(notices);
+        #[cfg(windows)]
         let original = Arc::downgrade(&notices);
-        self.run_inner(move |event| notices.submit(event), report, original)
+        #[cfg(windows)]
+        return self.run_inner(move |event| notices.submit(event), report, original);
+        #[cfg(not(windows))]
+        self.run_inner(move |event| notices.submit(event), report)
     }
 
     fn run_inner(

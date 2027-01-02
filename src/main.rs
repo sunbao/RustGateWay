@@ -1,6 +1,9 @@
 #![deny(unsafe_code)]
 mod bench;
 mod codex_check;
+#[cfg(all(target_os = "macos", feature = "gateway-tls"))]
+#[allow(unsafe_code)]
+mod mac_notice;
 mod notice;
 mod receiver;
 mod server;
@@ -87,7 +90,11 @@ fn run_gateway(path: &std::path::Path) -> std::io::Result<()> {
     // Never open an application endpoint without a session-bound inbox.
     #[cfg(windows)]
     let (notices, session) = notice::start_gateway()?;
-    #[cfg(not(windows))]
+    #[cfg(all(target_os = "macos", feature = "gateway-tls"))]
+    mac_notice::bootstrap()?;
+    #[cfg(all(target_os = "macos", feature = "gateway-tls"))]
+    let (notices, session) = notice::start_gateway()?;
+    #[cfg(not(any(windows, target_os = "macos")))]
     let notices = notice::start_gateway()?;
     let report = |state: &str| {
         use std::io::Write;
@@ -95,7 +102,22 @@ fn run_gateway(path: &std::path::Path) -> std::io::Result<()> {
     };
     #[cfg(windows)]
     let result = gateway.run_on_desktop(notices, report);
-    #[cfg(not(windows))]
+    #[cfg(all(target_os = "macos", feature = "gateway-tls"))]
+    let result = {
+        let worker = std::thread::Builder::new()
+            .name("gateway-service".into())
+            .spawn(move || gateway.run_on_desktop(notices, report))?;
+        let ui = mac_notice::run_loop();
+        let service = worker
+            .join()
+            .unwrap_or_else(|_| Err(std::io::ErrorKind::Other.into()));
+        // The gateway has already stopped. Only the original notification
+        // session can drain here, and an earlier gateway failure always wins.
+        let finished = session.finish();
+        mac_notice::stop();
+        ui.and(service).and(finished)
+    };
+    #[cfg(not(any(windows, target_os = "macos")))]
     let result = gateway.run(notices, report);
     // The gateway has already stopped. Only the original notification
     // session can drain here, and an earlier gateway failure always wins.

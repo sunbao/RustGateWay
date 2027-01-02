@@ -120,22 +120,18 @@ pub(super) fn local_path(path: &Path) -> bool {
     let Some(raw) = path.to_str() else {
         return false;
     };
-    if raw.is_empty()
+    let invalid = raw.is_empty()
         || raw.chars().any(char::is_control)
         || raw.replace('\\', "/").starts_with("//")
-        || raw.split(['/', '\\']).any(|s| matches!(s, "." | ".."))
-    {
-        return false;
-    }
+        || raw.split(['/', '\\']).any(|s| matches!(s, "." | ".."));
     #[cfg(windows)]
-    if path.components().any(|c| match c {
-        Component::Prefix(p) => !matches!(p.kind(), std::path::Prefix::Disk(_)),
-        Component::Normal(p) => p.to_string_lossy().contains(':'),
-        _ => false,
-    }) {
-        return false;
-    }
-    true
+    let invalid = invalid
+        || path.components().any(|c| match c {
+            Component::Prefix(p) => !matches!(p.kind(), std::path::Prefix::Disk(_)),
+            Component::Normal(p) => p.to_string_lossy().contains(':'),
+            _ => false,
+        });
+    !invalid
 }
 
 fn parse_target(provider: Provider) -> io::Result<Target> {

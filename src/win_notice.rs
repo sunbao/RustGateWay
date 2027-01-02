@@ -1,6 +1,10 @@
 //! Native, non-activating notice. Runs on one UI thread, receives enums only.
 //! No window callback has access to a payload, approval token or network socket.
 use crate::notice::Card;
+use crate::notice::shared::{
+    CLOSE_LABEL, DETAIL_HINT, DETAIL_LABEL, HEIGHT, MARGIN, TEXT_HEIGHT, TEXT_WIDTH, WIDTH,
+    card_position as shared_card_position, observed_visibility,
+};
 #[cfg(feature = "gateway-tls")]
 #[path = "notice/desktop_windows.rs"]
 mod desktop;
@@ -21,36 +25,31 @@ const DETAIL: usize = 52;
 const TEXT: i32 = 53;
 const TITLE: i32 = 54;
 const DETAILS: i32 = 55;
-const WIDTH: i32 = 400;
-const HEIGHT: i32 = 194;
-const TEXT_WIDTH: i32 = 370;
-const TEXT_HEIGHT: i32 = 44;
-
 type Control = (&'static str, &'static str, i32, i32, i32, i32, i32);
 
 fn controls(extra: i32) -> [Control; 5] {
     [
         ("STATIC", "", TITLE, 16, 14, 370, 24),
         ("STATIC", "", TEXT, 16, 45, TEXT_WIDTH, TEXT_HEIGHT + extra),
-        (
-            "STATIC",
-            "请在原应用检查输入、历史、附件与工具结果。关闭提示不会发送内容。",
-            DETAILS,
-            16,
-            90 + extra,
-            370,
-            42,
-        ),
+        ("STATIC", DETAIL_HINT, DETAILS, 16, 90 + extra, 370, 42),
         (
             "BUTTON",
-            "查看原因",
+            DETAIL_LABEL,
             DETAIL as i32,
             171,
             140 + extra,
             100,
             34,
         ),
-        ("BUTTON", "知道了", CLOSE as i32, 283, 140 + extra, 98, 34),
+        (
+            "BUTTON",
+            CLOSE_LABEL,
+            CLOSE as i32,
+            283,
+            140 + extra,
+            98,
+            34,
+        ),
     ]
 }
 fn wide(s: &str) -> Vec<u16> {
@@ -85,14 +84,7 @@ mod owned {
         time::{Duration, Instant},
     };
 
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    pub(super) enum Phase {
-        Preparing,
-        Visible,
-        Closing,
-        Acknowledged,
-        Lost,
-    }
+    pub(super) use super::Phase;
 
     // One controlled popup per inbox thread. Store values only, never a pointer
     // into a Window or an application-supplied message buffer.
@@ -349,9 +341,7 @@ fn area() -> Option<RECT> {
 fn card_position(screen: &RECT, height: i32) -> Option<(i32, i32)> {
     // Check even an unwrapped card. The authenticated inbox keeps an
     // unpresentable notice pending for the same interactive session.
-    let x = screen.right.checked_sub(WIDTH)?.checked_sub(18)?;
-    let y = screen.bottom.checked_sub(height)?.checked_sub(18)?;
-    (x >= screen.left && y >= screen.top).then_some((x, y))
+    shared_card_position(screen.left, screen.top, screen.right, screen.bottom, height)
 }
 
 pub struct Window {
@@ -359,15 +349,6 @@ pub struct Window {
     extra: i32,
     #[cfg(feature = "gateway-tls")]
     timer: usize,
-}
-
-#[cfg(feature = "gateway-tls")]
-fn observed_visibility(exists: bool, visible: bool, phase: owned::Phase) -> Option<bool> {
-    match (exists, visible, phase) {
-        (true, true, owned::Phase::Visible) => Some(true),
-        (true, false, owned::Phase::Acknowledged) => Some(false),
-        _ => None,
-    }
 }
 
 impl Window {
