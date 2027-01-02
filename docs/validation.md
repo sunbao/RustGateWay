@@ -6,13 +6,13 @@
 
 ## 核对输入
 
-在本次提交的干净检出中用 PowerShell 核对[138 项构建和测试输入](evidence/gateway-deadline-source.sha256)。源码以 Git 中的原始字节计数，换行转换也会改变校验值。清单用于比对实验输入，不能认证发布者。
+在本次提交的干净检出中用 PowerShell 核对[138 项构建和测试输入](evidence/gateway-peer-source.sha256)。源码以 Git 中的原始字节计数，换行转换也会改变校验值。清单用于比对实验输入，不能认证发布者。
 
-历史输入请在对应的提交核对。[首批源码](https://github.com/sunbao/RustGateWay/tree/2316cce0c844dbf1a2f86d942ece01bdc80f619d)的[原始复验清单](evidence/gateway-recovery-source.sha256)和[开源首页合入时](https://github.com/sunbao/RustGateWay/tree/91052d12b8c1881126f0dcde5d6c050e226a013a)的[公开清单](evidence/gateway-open-source.sha256)各有 126 项，只有两份 Cargo.toml 的许可和仓库元数据不同。本次相对公开清单保留 103 项、修改 23 项、新增 12 项。
+历史输入请在对应的提交核对。[首批源码](https://github.com/sunbao/RustGateWay/tree/2316cce0c844dbf1a2f86d942ece01bdc80f619d)的[原始复验清单](evidence/gateway-recovery-source.sha256)和[开源首页合入时](https://github.com/sunbao/RustGateWay/tree/91052d12b8c1881126f0dcde5d6c050e226a013a)的[公开清单](evidence/gateway-open-source.sha256)各有 126 项，只有两份 Cargo.toml 的许可和仓库元数据不同。本次相对公开清单保留 103 项、修改 23 项、新增 12 项。与[网关代码复验清单](evidence/gateway-deadline-source.sha256)相比，仅 `packaging/windows/Check-Gateway.cmd` 改变。
 
 ```powershell
-$manifest = "docs/evidence/gateway-deadline-source.sha256"
-if ((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash -ne "6ED92582559A5CC6E9C43893B0B5128C7053DB4A5E7C541C42BC4F49856E1815") { throw "manifest changed" }
+$manifest = "docs/evidence/gateway-peer-source.sha256"
+if ((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash -ne "08293FBB70DA0360065CFFD45429707E8F6113D7944EF99552FA538AA1DE213C") { throw "manifest changed" }
 $rows = @(Get-Content -LiteralPath $manifest)
 if ($rows.Count -ne 138) { throw "incomplete manifest" }
 foreach ($row in $rows) {
@@ -34,6 +34,12 @@ cargo test --locked --offline --features gateway-tls -p rustgateway --lib gatewa
 ```
 
 前两条为工作区回归，含调用方归属测试。后续命令分别选取预上传、完整性证明来源、草稿与失效时序、合成语料和共享连接。检查输出中实际运行的用例，筛选结果为零时没有证据。预上传含一项存储首跳保护失败，最后一条含两项共享连接保护失败。也可用[首页命令](../README.md#复现保护失败)单独复现这三项。判读方法见[本机网关复验](acceptance.md#本机网关复验)。
+
+只核对 Windows 调用方归属时，不需要 OCR。以下命令运行单元和集成测试，另两项编译失败示例由工作区文档测试覆盖。
+
+```text
+cargo test --release --locked --offline -p rustgateway-peer --lib --test gateway_peer -- --test-threads=1
+```
 
 ## 需要额外的离线 OCR 资源
 
@@ -69,28 +75,54 @@ cargo test --offline --locked --features gateway-tls --lib -- --test-threads=1 g
 
 ### 重建独立的网关检查目录
 
-Windows x64 可用 PowerShell 在项目下生成一个新的检查目录。只复制库测试程序、[检查脚本](../packaging/windows/Check-Gateway.cmd)与离线 OCR。这一步不生成安装程序。脚本核对本轮组件数量，测试集变化时先核实具体增删项。
+Windows x64 可用 PowerShell 在项目下创建独立检查目录。准备上述离线资源，按测试目标名称选择三个程序。检查目录只供本机验证，不作为安装包分发。
 
 ```powershell
+$ErrorActionPreference = 'Stop'
 foreach ($file in "onnxruntime.dll", "ch_PP-OCRv4_rec_infer.onnx") {
     if (-not (Test-Path -LiteralPath "dist/RustGateway/ocr/$file" -PathType Leaf)) { throw "missing offline OCR resource: $file" }
 }
 $out = Join-Path $PWD ("target/gateway-check-" + [guid]::NewGuid().ToString("N"))
-$build = cargo test --release --locked --offline --features gateway-tls -p rustgateway --lib --no-run --message-format=json
+$build = cargo test --release --locked --offline --features gateway-tls -p rustgateway -p rustgateway-peer --lib --test gateway_peer --no-run --message-format=json
 if ($LASTEXITCODE) { throw "build failed" }
 $tests = @($build | ForEach-Object { ConvertFrom-Json -InputObject $_ } | Where-Object {
-    $_.reason -eq "compiler-artifact" -and $_.target.name -eq "rustgateway" -and $_.profile.test -and $_.executable
+    $_.reason -eq "compiler-artifact" -and $_.profile.test -and $_.executable
 })
-if ($tests.Count -ne 1) { throw "expected one test binary" }
+$names = @{
+    rustgateway      = "GatewayChecks.exe"
+    rustgateway_peer = "PeerUnitChecks.exe"
+    gateway_peer     = "PeerIntegrationChecks.exe"
+}
 New-Item -ItemType Directory -Path $out | Out-Null
-Copy-Item -LiteralPath $tests[0].executable -Destination "$out/GatewayChecks.exe"
+foreach ($name in $names.Keys) {
+    $target = @($tests | Where-Object { $_.target.name -ceq $name })
+    if ($target.Count -ne 1) { throw "expected exactly one test binary for $name" }
+    Copy-Item -LiteralPath $target[0].executable -Destination (Join-Path $out $names[$name])
+}
 Copy-Item -LiteralPath dist/RustGateway/ocr -Destination "$out/ocr" -Recurse
 Get-Content -LiteralPath packaging/windows/Check-Gateway.cmd | Set-Content -LiteralPath "$out/Check-Gateway.cmd" -Encoding ascii
 & "$out/Check-Gateway.cmd" --no-pause
 "exit=$LASTEXITCODE"
 ```
 
-本次脚本首组预期 231 项通过、4 项跳过。[首批脚本记录](evidence/gateway-recovery-checks.txt)中 187 项通过、4 项跳过是历史结果。首组只运行筛选后的网关库测试，无法替代工作区回归。随后分别执行混合 OCR、合成语料和三组反例。
+脚本依次核对六组。前两组分别运行调用方归属的 14 项单元测试和 8 项集成测试，均要求零跳过、零筛除。第三组运行网关库测试，231 项通过、4 项跳过。最后三组分别测混合 OCR、合成语料和三条已知反例。脚本不运行文档测试，不能替代工作区回归。[首批脚本记录](evidence/gateway-recovery-checks.txt)中的 187 项是历史结果。
 
-- 退出码 1 表示缺件、测量失败或结果不符。缺少相邻的 OCR 引擎或模型时，脚本在首组开始之前就会停止。其他目录有副本也不能判通过。
+- 退出码 1 表示缺件、测量失败或结果不符。缺少任一测试程序或相邻 OCR 引擎、模型时，脚本在首组开始前停止。其他目录有副本也不能判通过。
 - 退出码 2 表示三组保护失败均已复现。核对共享连接 12 次、另一连接自动上下文 6 次及附件直传的存储端总量、正文与模型端字节。两种退出码均不代表设备保护通过。
+
+完整运行后，可在同一个 PowerShell 窗口逐一验证缺少任一程序的行为。每次新建目录，保留其他两项和 OCR，不会改动完整目录。
+
+```powershell
+foreach ($omit in $names.Values) {
+    $probe = Join-Path $PWD ("target/missing-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $probe | Out-Null
+    foreach ($name in $names.Values) {
+        if ($name -ne $omit) { Copy-Item -LiteralPath "$out/$name" -Destination $probe }
+    }
+    Copy-Item -LiteralPath "$out/ocr" -Destination "$probe/ocr" -Recurse
+    Copy-Item -LiteralPath "$out/Check-Gateway.cmd" -Destination $probe
+    & "$probe/Check-Gateway.cmd" --no-pause
+    if ($LASTEXITCODE -ne 1 -or (Test-Path -LiteralPath "$probe/scratch")) { throw "missing check failed for $omit" }
+    "missing $omit verified"
+}
+```
