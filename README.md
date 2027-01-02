@@ -15,6 +15,8 @@ RustGateway 是用 Rust 编写的本机大模型请求审查网关。它检查�
 
 在 Windows x64 上安装 Rust 工具链及匹配的链接器。实测使用 Rust 1.101.0。下面的命令只显示功能清单，无需模型账号、OCR 资源或修改系统设置。首次构建需下载 `Cargo.lock` 固定的依赖，已有缓存时可加 `--offline`。
 
+以下命令检出 `main`。复核尚未合入的改动时，请在待审提交的干净检出目录直接运行 `cargo` 命令。
+
 ```powershell
 git clone --single-branch --branch main --no-tags https://github.com/sunbao/RustGateWay.git
 cd RustGateWay

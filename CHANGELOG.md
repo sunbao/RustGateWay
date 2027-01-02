@@ -26,4 +26,4 @@
 - 真实应用自动接入未启用，未验证系统解析损坏后能阻止直连。macOS 只有编译检查。
 - 整个客户端退出后未读提示不能恢复。历史测量的额外延迟超过建议值。
 
-详见[本次网关复验](docs/acceptance.md#本机网关复验)和[首批源码验收记录](https://github.com/sunbao/RustGateWay/blob/d903d378a7e39c86563595a266c4bced0009408e/docs/acceptance.md)。
+详见[本次网关复验](docs/acceptance.md#本机网关复验)和[首批源码验收记录](https://github.com/sunbao/RustGateWay/blob/2316cce0c844dbf1a2f86d942ece01bdc80f619d/docs/acceptance.md)。

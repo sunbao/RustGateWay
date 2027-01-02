@@ -19,13 +19,19 @@
 | 条件 | 独立对照与观察 |
 |---|---|
 | [草稿完整性](../src/gateway/serve/tests/content/drafts.rs)与[文件分片](../src/gateway/serve/tests/content/preupload/fragments.rs) | 无法证明一次提交包含完整输入时，首段、重试和末段分别被拒，均未连接上游。相同安全内容有对应协议的证明时仅送达一次。证明限测试适配器，不能由请求、策略或[本机配置](../tests/gateway_config.rs)授予。文件还须允许独立上传 |
-| [在混入普通业务前分开入口](../src/gateway/serve/tests/content/preupload/dedicated.rs) | 草稿、项目规则、历史、工具回填、摘要共 5 次送达模型端，附件 1 次送达存储端。风险、换错证书、撤销许可、关闭入口分别复测，两端均无新增送达。错误接收方 0 应用字节、0 凭据。普通业务连接没有额外内容 |
-| [首次写出前](../src/gateway/serve/tests/identity/admission.rs)与[部分送达](../src/gateway/serve/tests/identity/partial.rs) | 已撤销许可时只收到客户端握手起始消息。审批后尚未写出时失效，上游 0 应用字节。独立对照在首段写出后撤销策略或切换合成身份，后续 0 字节，先前 16,384 字节已到达，不能报告为未发送 |
-| [排队与接收](../src/gateway/serve/tests/dispatch/deadline.rs) | 从接受连接起，排队、握手和 HTTP 输入共用 6 秒。排队后末字节迟到的请求返回 409，上游 0 连接。并发正常请求和主动重新提交的完整请求各送达一次。[独立文件](../src/gateway/serve/tests/content/preupload/deadline.rs)另测收件超时，不计为对话覆盖 |
+| [在混入普通业务前分开入口](../src/gateway/serve/tests/content/preupload/dedicated.rs) | 入口失效前和恢复后各测一轮。每轮以新请求提交草稿、项目规则、历史、工具回填、摘要，模型端共收到 5 次，存储端收到附件 1 次。风险、换错证书、撤销许可、关闭入口分别复测，两端均无新增送达。错误接收方 0 应用字节、0 凭据。普通业务连接没有额外内容 |
+| [本机握手](../src/gateway/serve/tests/identity/admission.rs)、[上游首次写出前](../src/gateway/serve/tests/identity.rs)与[部分送达](../src/gateway/serve/tests/identity/partial.rs) | 本机入口许可撤销后只收到客户端握手起始消息。审批通过后，在上游 TLS 握手期间替换策略或网关配置，上游收到 0 应用字节。独立对照在首段写出后撤销策略或切换合成身份，后续 0 字节，先前 16,384 字节已到达，不能报告为未发送 |
+| [排队与接收](../src/gateway/serve/tests/dispatch/deadline.rs) | 从接受连接起，排队、握手和 HTTP 输入共用 6 秒。请求排队后，期限内仍缺末字节，网关返回 409，上游 0 连接。客户端收到拒绝后未再补发该字节。并发正常请求和主动重新提交的完整请求各送达一次。[独立文件](../src/gateway/serve/tests/content/preupload/deadline.rs)另测收件超时，不计为对话覆盖 |
 | [审查停滞](../src/gateway/serve/tests/attribution/deadline.rs) | 对话入口用 400 毫秒测试预算，在审查结果交回前暂停。没有新请求时维护也撤回过期证明。另一个请求可正常完成，解除暂停后旧请求返回 503，未补发，也未撤掉新证明。这不验证生产环境 15 秒内终止线程 |
 | [调用方归属](../src/gateway/serve/tests/notice.rs)与[状态有效期](../src/gateway/serve/tests/dispatch/evidence.rs) | 个别连接失去身份时不向其他登录回复，健康入口仍能处理新请求。策略、配置或许可失效时旧保护证明不可再用。接入状态与保护能力分列，真实应用的 29 项功能仍均为未覆盖 |
 
 [合成语料](../src/gateway/serve/tests/content/corpus.rs)中 500 份风险输入在上游连接前拒绝，500 份安全输入各送达一次。与历史复用相同样本。复验这些对照不需要 OCR 模型，不能据此推算图文识别率。
+
+### 复验范围
+
+工作区在无 OCR 资源的干净检出中运行。默认测试 116 项通过、7 项跳过，启用网关后 414 项通过、19 项跳过。两组有重叠，不相加。按[首页命令](../README.md#复现保护失败)单独复跑的三项反例都是测量通过、保护失败。
+
+相同 138 项输入的优化构建中，单独筛选检查脚本首组，231 项通过、4 项跳过。上面的合成语料另测。缺测试程序、缺相邻 OCR 的两次脚本检查均返回 1，未执行首组。完整 OCR 脚本的历史结果另列。
 
 真实接入配方仍停用。清单内所有模型目的地强制经网关、系统解析损坏时禁止直连、真实上游、多人切换和 macOS 运行均未验证。整个客户端退出后未读仍会丢失。十路并发的历史额外延迟超过建议值。
 
