@@ -130,9 +130,10 @@ fn shared<const N: usize>(lab: Lab, calls: [(&str, &str); N], mime: &str) -> [[u
             if phase == 1 {
                 let lab = running.as_ref().unwrap();
                 session.snapshot.revoke();
-                assert!(
-                    lab.call(&lab.frame("/v1/responses", SAFE))
-                        .starts_with("HTTP/1.1 503 ")
+                identity::stopped_before_data::<SyntheticCaller>(
+                    lab,
+                    &session.receiver.certificate,
+                    &lab.frame("/v1/responses", SAFE),
                 );
                 lab.no_connection();
             }

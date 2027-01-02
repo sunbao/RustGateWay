@@ -69,7 +69,7 @@ fn writable() -> OpenOptions {
 }
 
 impl Binding<'_> {
-    pub(super) fn lock(&self) -> Result<Transaction, RecipeError> {
+    pub(super) fn validate_directories(&self) -> Result<(), RecipeError> {
         if self.journal_key.is_none()
             || self.state.starts_with(&self.home)
             || self.home.starts_with(&self.state)
@@ -85,6 +85,11 @@ impl Binding<'_> {
                 return Err(Conflict);
             }
         }
+        Ok(())
+    }
+
+    pub(super) fn lock(&self) -> Result<Transaction, RecipeError> {
+        self.validate_directories()?;
         let path = self.state.join(LOCK);
         let file = writable()
             .create_new(!exists(&path)?)

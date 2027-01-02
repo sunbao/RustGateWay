@@ -106,7 +106,7 @@ fn trusted_issuer_with_a_different_dns_name_cannot_receive_the_gateway_request()
     let issuer = rcgen::Issuer::new(ca, key);
     let mut lab = Lab::with_proof(
         TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(),
-        ReceiverProof::Attributed(Function::Conversation),
+        ReceiverProof::FullInput(Function::Conversation),
     );
     let port = lab.receiver.local_addr().unwrap().port();
     let route = &mut Arc::get_mut(&mut lab.endpoint.session).unwrap().route;
@@ -179,7 +179,7 @@ fn trusted_issuer_with_a_different_dns_name_cannot_receive_the_gateway_request()
 fn an_intervening_local_refusal_does_not_prove_provider_recovery() {
     let mut lab = Lab::with_proof(
         TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(),
-        ReceiverProof::Attributed(Function::Conversation),
+        ReceiverProof::FullInput(Function::Conversation),
     );
     permitted_once(&lab, SAFE);
     let trusted = lab.identity.certificate.clone();
@@ -204,7 +204,7 @@ fn an_intervening_local_refusal_does_not_prove_provider_recovery() {
 fn a_late_reply_from_before_the_certificate_failure_cannot_clear_it() {
     let mut lab = Lab::with_proof(
         TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(),
-        ReceiverProof::Attributed(Function::Conversation),
+        ReceiverProof::FullInput(Function::Conversation),
     );
     permitted_once(&lab, SAFE);
     let original = std::mem::replace(&mut lab.identity, Receiver::new().unwrap());
@@ -246,11 +246,88 @@ fn a_late_reply_from_before_the_certificate_failure_cannot_clear_it() {
     assert!(row.confirm(&fresh, Proof::DeliveredOnce));
 }
 
+// Match the end of a previous provider request to its original period, even
+// when the new period has no diagnostic issue and a reply arrives out of order.
+fn old_receipt_after_reset(newer_risk: bool) {
+    let lab = Lab::with_proof(
+        TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(),
+        ReceiverProof::FullInput(Function::Conversation),
+    );
+    let session = &lab.endpoint.session;
+    let first = lab.frame("/v1/responses", PENDING);
+    let mut fresh = None;
+    thread::scope(|s| {
+        let pending = s.spawn(|| lab.call(&first));
+        let socket = accept_bounded(&lab.receiver);
+        let (received, bytes) = Lab::receive_before_reply(&lab.identity, socket, OK, LIMIT, || {
+            session.coverage.lock().unwrap().discard_proofs();
+            if newer_risk {
+                let risk = SAFE.replace("compiler warning", "fixture-canary");
+                assert!(
+                    lab.call(&lab.frame("/v1/responses", &risk))
+                        .starts_with("HTTP/1.1 403 ")
+                );
+                fresh = session.coverage.lock().unwrap().latest().cloned();
+            }
+            lab.no_connection();
+        })
+        .unwrap();
+        assert!(received.ends_with(PENDING) && received.matches(SECRET).count() == 1);
+        assert_eq!(bytes, received.len());
+        assert!(pending.join().unwrap().starts_with("HTTP/1.1 200 "));
+    });
+    lab.no_connection();
+    let mut row = session.coverage.lock().unwrap();
+    let late = row.latest().unwrap().clone();
+    assert_eq!(json!(late)["count"], 1 + u32::from(newer_risk));
+    assert!(!row.confirm(&late, Proof::DeliveredOnce));
+    assert_eq!(row.status().issue, None);
+    assert_eq!(row.status().protection, Protection::Pending);
+    let confirmed = fresh.is_some_and(|obs| row.confirm(&obs, Proof::RiskStoppedBeforeFirstByte));
+    println!(
+        "late reply: newer_risk={newer_risk} current_risk_confirmed={confirmed} access={:?} protection={:?}",
+        row.status().access,
+        row.status().protection
+    );
+    assert_eq!(confirmed, newer_risk);
+    assert_eq!(
+        row.status().access,
+        if newer_risk {
+            Access::Connected
+        } else {
+            Access::Pending
+        }
+    );
+    drop(row);
+    lab.allowed_once(AFTER);
+    let mut row = session.coverage.lock().unwrap();
+    let proof = row.latest().unwrap().clone();
+    assert!(row.confirm(&proof, Proof::DeliveredOnce));
+    assert_eq!(
+        row.status().protection,
+        if newer_risk {
+            Protection::Reviewable
+        } else {
+            Protection::Pending
+        }
+    );
+}
+
+#[test]
+fn an_old_reply_cannot_create_access_in_an_empty_period() {
+    old_receipt_after_reset(false);
+}
+
+#[test]
+fn an_old_reply_cannot_displace_a_newer_unconfirmed_risk() {
+    old_receipt_after_reset(true);
+}
+
 #[test]
 fn a_request_already_sent_before_evidence_expiry_cannot_supply_a_fresh_proof() {
     let lab = Lab::with_proof(
         TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(),
-        ReceiverProof::Attributed(Function::Conversation),
+        ReceiverProof::FullInput(Function::Conversation),
     );
     let first = lab.frame("/v1/responses", PENDING);
     thread::scope(|s| {

@@ -5,6 +5,8 @@ use crate::gateway::recipe::Change;
 use std::sync::mpsc::{Receiver as Channel, RecvTimeoutError};
 
 mod concurrent;
+mod deadline;
+mod evidence;
 mod interrupted;
 mod worker;
 

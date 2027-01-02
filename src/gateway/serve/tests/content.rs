@@ -5,6 +5,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::Value;
 
 mod corpus;
+mod drafts;
 #[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
 mod mixed;
 mod preupload;
@@ -59,12 +60,12 @@ fn drafted_text_and_automatic_context_are_separate_model_inputs() {
     );
 }
 
-fn inline(name: &str, mime: &str, data: &[u8]) -> Value {
+pub(super) fn inline(name: &str, mime: &str, data: &[u8]) -> Value {
     json!({"type":"input_file","filename":name,
         "file_data":format!("data:{mime};base64,{}",STANDARD.encode(data))})
 }
 
-fn message(parts: Vec<Value>) -> Value {
+pub(super) fn message(parts: Vec<Value>) -> Value {
     json!({"model":"local-test","input":[{"role":"user","content":parts}]})
 }
 

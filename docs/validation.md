@@ -1,20 +1,20 @@
 # Windows x64 离线复验
 
-[源码说明](../README.md) · [验收总表](acceptance.md) · [逐项结果](evidence/gateway-recovery-checks.txt)
+[源码说明](../README.md) · [验收总表](acceptance.md) · [首批逐项结果](evidence/gateway-recovery-checks.txt)
 
 以下操作均只使用自有回环接收端和合成样本。在项目根目录执行，准备已缓存的 Cargo.lock 对应依赖。不要对全部测试使用 `--ignored`，其中有需要另行授权的已安装 CLI 用例。
 
 ## 核对输入
 
-在干净检出中用 PowerShell 核对[开源首页合入时的 126 项输入](evidence/gateway-open-source.sha256)。源码以 Git 中的原始字节计数，换行转换也会改变校验值。清单用于比对实验输入，不能认证发布者。
+在本次提交的干净检出中用 PowerShell 核对[138 项构建和测试输入](evidence/gateway-deadline-source.sha256)。源码以 Git 中的原始字节计数，换行转换也会改变校验值。清单用于比对实验输入，不能认证发布者。
 
-[原始复验清单](evidence/gateway-recovery-source.sha256)对应[首批源码](https://github.com/sunbao/RustGateWay/tree/d903d378a7e39c86563595a266c4bced0009408e)。两份清单中，只有 `Cargo.toml` 和 `crates/gateway-peer/Cargo.toml` 新增了许可证与仓库地址，其他 124 项相同。历史测量记录采用原始清单。
+历史输入请在对应的提交核对。[首批源码](https://github.com/sunbao/RustGateWay/tree/2316cce0c844dbf1a2f86d942ece01bdc80f619d)的[原始复验清单](evidence/gateway-recovery-source.sha256)和[开源首页合入时](https://github.com/sunbao/RustGateWay/tree/91052d12b8c1881126f0dcde5d6c050e226a013a)的[公开清单](evidence/gateway-open-source.sha256)各有 126 项，只有两份 Cargo.toml 的许可和仓库元数据不同。本次相对公开清单保留 103 项、修改 23 项、新增 12 项。
 
 ```powershell
-$manifest = "docs/evidence/gateway-open-source.sha256"
-if ((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash -ne "0799A0EF3BB787A593D5AF39CB54341A2810927AA45A14FC2C5E473827D733CF") { throw "manifest changed" }
+$manifest = "docs/evidence/gateway-deadline-source.sha256"
+if ((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash -ne "6ED92582559A5CC6E9C43893B0B5128C7053DB4A5E7C541C42BC4F49856E1815") { throw "manifest changed" }
 $rows = @(Get-Content -LiteralPath $manifest)
-if ($rows.Count -ne 126) { throw "incomplete manifest" }
+if ($rows.Count -ne 138) { throw "incomplete manifest" }
 foreach ($row in $rows) {
     $file = $row.Substring(66)
     if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $row.Substring(0,64)) { throw "mismatch $file" }
@@ -27,16 +27,17 @@ foreach ($row in $rows) {
 cargo test --offline --locked
 cargo test --offline --locked --features gateway-tls -- --test-threads=4
 cargo test --offline --locked --features gateway-tls -p rustgateway --lib gateway::serve::tests::content::preupload:: -- --nocapture --test-threads=1
-cargo test --offline --locked -p rustgateway --features gateway-tls --lib --test gateway_config -- --test-threads=1 no_configuration_layer_can_attest request_fields_headers_and_local_policy
+cargo test --offline --locked -p rustgateway --features gateway-tls --lib --test gateway_config -- --test-threads=1 no_configuration_layer_can_attest request_fields_headers_and_local_policy draft_completeness_cannot_be_supplied a_gateway_configuration_cannot_certify
+cargo test --offline --locked -p rustgateway --features gateway-tls --lib -- --test-threads=1 --nocapture ::content::drafts:: ::identity::admission:: ::identity::partial:: ::identity::stream:: ::dispatch::evidence:: ::attribution::deadline:: ::dispatch::deadline:: losing_identity_during_unread_capture
 cargo test --offline --locked -p rustgateway --release --features gateway-tls --lib gateway::serve::tests::content::corpus::tls_corpus_five_families_one_hundred_pairs_each -- --ignored --exact --nocapture --test-threads=1
 cargo test --locked --offline --features gateway-tls -p rustgateway --lib gateway::serve::tests::steering -- --nocapture
 ```
 
-其中预上传模块含一项存储首跳保护失败测量，最后一条命令含两项共享连接保护失败测量。单看测试退出码会漏掉这些结论。
+前两条为工作区回归，含调用方归属测试。后续命令分别选取预上传、完整性证明来源、草稿与失效时序、合成语料和共享连接。检查输出中实际运行的用例，筛选结果为零时没有证据。预上传含一项存储首跳保护失败，最后一条含两项共享连接保护失败。也可用[首页命令](../README.md#复现保护失败)单独复现这三项。判读方法见[本机网关复验](acceptance.md#本机网关复验)。
 
 ## 需要额外的离线 OCR 资源
 
-仅在有本项目匹配的离线运行时和模型时执行下面两项及文末的独立脚本。资源目录为 `dist/RustGateway/ocr`，未随此分支提供。缺件时保留未验证状态。以下两项分别测历史、混合附件与旧版附件回归。
+仅在有本项目匹配的离线运行时和模型时执行下面两项及文末的独立脚本。资源目录为 `dist/RustGateway/ocr`，源码不附带这些文件。缺件时保留未验证状态，前面的工作区回归和合成语料仍可独立执行。以下两项分别测历史、混合附件与旧版附件回归。
 
 ```text
 cargo test --locked --offline --features gateway-tls -p rustgateway --lib gateway::serve::tests::content::offline_ocr_checks_pasted_images_word_headers_and_retained_history_over_tls -- --ignored --exact --test-threads=1
@@ -71,6 +72,9 @@ cargo test --offline --locked --features gateway-tls --lib -- --test-threads=1 g
 Windows x64 可用 PowerShell 在项目下生成一个新的检查目录。只复制库测试程序、[检查脚本](../packaging/windows/Check-Gateway.cmd)与离线 OCR。这一步不生成安装程序。脚本核对本轮组件数量，测试集变化时先核实具体增删项。
 
 ```powershell
+foreach ($file in "onnxruntime.dll", "ch_PP-OCRv4_rec_infer.onnx") {
+    if (-not (Test-Path -LiteralPath "dist/RustGateway/ocr/$file" -PathType Leaf)) { throw "missing offline OCR resource: $file" }
+}
 $out = Join-Path $PWD ("target/gateway-check-" + [guid]::NewGuid().ToString("N"))
 $build = cargo test --release --locked --offline --features gateway-tls -p rustgateway --lib --no-run --message-format=json
 if ($LASTEXITCODE) { throw "build failed" }
@@ -86,4 +90,7 @@ Get-Content -LiteralPath packaging/windows/Check-Gateway.cmd | Set-Content -Lite
 "exit=$LASTEXITCODE"
 ```
 
-[首批源码的脚本实测](evidence/gateway-recovery-checks.txt)的首组为 187 项通过、4 项跳过，另行执行混合 OCR 和合成语料。退出码 2 表示三组反例均已重现，包括共享连接 12 次、另一连接自动上下文 6 次、附件直传存储首跳 171 应用字节（含正文 27 字节，模型端为零）。头部字节数可能因临时端口长度而变化。此分支不包含旧版离线包。退出码 1 表示缺件、测量失败或结果与本轮不一致，两者都不能作为设备保护通过的证明。检查脚本仅加载相邻的 OCR 目录。固定哈希的引擎或模型缺失时，即使本机其他目录有完整副本也不能判通过。
+本次脚本首组预期 231 项通过、4 项跳过。[首批脚本记录](evidence/gateway-recovery-checks.txt)中 187 项通过、4 项跳过是历史结果。首组只运行筛选后的网关库测试，无法替代工作区回归。随后分别执行混合 OCR、合成语料和三组反例。
+
+- 退出码 1 表示缺件、测量失败或结果不符。缺少相邻的 OCR 引擎或模型时，脚本在首组开始之前就会停止。其他目录有副本也不能判通过。
+- 退出码 2 表示三组保护失败均已复现。核对共享连接 12 次、另一连接自动上下文 6 次及附件直传的存储端总量、正文与模型端字节。两种退出码均不代表设备保护通过。

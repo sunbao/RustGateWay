@@ -8,7 +8,7 @@ use std::{
     hash::{BuildHasher, RandomState},
     path::Path,
     sync::{Arc, LazyLock},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 const PLATFORM: &str = match () {
@@ -173,8 +173,6 @@ pub struct Observation {
     // It never leaves the process and is not a grant to send anything.
     #[serde(skip)]
     receipt: Arc<Verdict>,
-    #[serde(skip)]
-    eligible: bool,
 }
 
 #[derive(Default)]
@@ -188,9 +186,15 @@ pub struct Coverage {
     scope: Scope,
     mode: Mode,
     count: u64,
+    // A late completion is still a diagnostic, but cannot take the place
+    // of a current observation awaiting independent confirmation.
     latest: Option<Observation>,
+    current_receipt: Option<Arc<Verdict>>,
     checks: Checks,
     period: Arc<()>,
+    // At most one monotonic timestamp per busy worker. No input, credential
+    // or caller reference is needed to retire evidence during a stalled check.
+    reviews: Vec<Instant>,
     issue: Option<Invalidation>,
 }
 
@@ -204,8 +208,10 @@ impl Coverage {
             mode,
             count: 0,
             latest: None,
+            current_receipt: None,
             checks: Checks::default(),
             period: Arc::new(()),
+            reviews: Vec::new(),
             issue: None,
         }
     }
@@ -231,7 +237,40 @@ impl Coverage {
         self.period.clone()
     }
 
-    fn discard_proofs(&mut self) {
+    pub(super) fn watch_review(&mut self, end: Instant) {
+        self.reviews.push(end);
+    }
+
+    /// The scheduler and worker can both notice a timeout. Only the first
+    /// observer consumes the deadline and retires the current proof period.
+    pub(super) fn expire_reviews(&mut self, now: Instant) -> bool {
+        let count = self.reviews.len();
+        self.reviews.retain(|end| *end > now);
+        if count == self.reviews.len() {
+            return false;
+        }
+        self.invalidate(Invalidation::ReviewInterrupted);
+        true
+    }
+
+    pub(super) fn finish_review(&mut self, end: Instant, unavailable: bool) -> bool {
+        // Deadlines with identical instants expire together. A timely
+        // completion consumes exactly one slot even when instants coincide.
+        if let Some(position) = self.reviews.iter().position(|e| *e == end) {
+            self.reviews.swap_remove(position);
+            if unavailable {
+                self.invalidate(Invalidation::ReviewInterrupted);
+                return true;
+            }
+        }
+        false
+    }
+
+    // A cancelled or disconnected client may not produce another observation.
+    // Retire the old receipt too, without clearing a pre-existing outage.
+    pub(super) fn discard_proofs(&mut self) {
+        self.latest = None;
+        self.current_receipt = None;
         self.period = Arc::new(());
         self.checks = Checks::default();
     }
@@ -267,7 +306,6 @@ impl Coverage {
             count: self.count,
             complete: fully_parsed,
             receipt: Arc::new(verdict),
-            eligible,
         };
         // A local refusal or a delayed reply from an older request cannot
         // demonstrate recovery. Failures can still reduce the reported scope.
@@ -279,6 +317,9 @@ impl Coverage {
             self.issue = None;
         }
         match verdict {
+            // The review failure retired its period before the local reply.
+            // Its delayed callback cannot invalidate a later verified delivery.
+            Verdict::Unavailable if !eligible && matches!(outage, Outage::Review) => (),
             Verdict::Unavailable => self.invalidate(match outage {
                 Outage::Session => Invalidation::Unavailable,
                 Outage::Review => Invalidation::ReviewInterrupted,
@@ -290,22 +331,24 @@ impl Coverage {
         }
         // Preserve this observation for diagnosis, never the pre-outage
         // proofs. A terminal issue keeps the row ineligible for new evidence.
+        if eligible && self.issue.is_none() {
+            self.current_receipt = Some(observation.receipt.clone());
+        }
         self.latest = Some(observation.clone());
         Some(observation)
     }
 
     pub fn confirm(&mut self, observation: &Observation, proof: Proof) -> bool {
-        let Some(latest) = &self.latest else {
+        let Some(receipt) = &self.current_receipt else {
             return false;
         };
         if self.issue.is_some()
-            || !latest.eligible
             || !self.scope.has_function()
-            || !Arc::ptr_eq(&latest.receipt, &observation.receipt)
+            || !Arc::ptr_eq(receipt, &observation.receipt)
         {
             return false;
         }
-        match (*latest.receipt, proof) {
+        match (**receipt, proof) {
             (Verdict::Incomplete, Proof::StableDenial) => self.checks.block_only = true,
             (Verdict::Sent, Proof::DeliveredOnce) if self.mode == Mode::Configured => {
                 self.checks.delivered = true;
@@ -328,7 +371,6 @@ impl Coverage {
     pub fn invalidate(&mut self, reason: Invalidation) {
         if !self.issue.is_some_and(Invalidation::terminal) || reason == Invalidation::DirectDelivery
         {
-            self.latest = None;
             self.discard_proofs();
             self.issue = Some(reason);
         }
@@ -338,7 +380,9 @@ impl Coverage {
         let access = match self.mode {
             Mode::Unsupported => Access::Unsupported,
             Mode::Configured
-                if self.issue.is_none() && self.latest.is_some() && self.scope.has_function() =>
+                if self.issue.is_none()
+                    && self.current_receipt.is_some()
+                    && self.scope.has_function() =>
             {
                 Access::Connected
             }
@@ -510,8 +554,8 @@ impl Coverage {
                     pending_check(self.scope.function)
                 }
                 Protection::Uncovered => "此路径尚未验证",
-                Protection::Pending if self.latest.is_none() => "尚无调用观测",
-                Protection::Pending => match self.latest.as_ref().map(|obs| *obs.receipt) {
+                Protection::Pending if self.current_receipt.is_none() => "尚无调用观测",
+                Protection::Pending => match self.current_receipt.as_deref() {
                     Some(Verdict::UpstreamError) => "发送中断，送达状态未知",
                     _ if !self.scope.has_function() => "已观测模型入口，具体功能待核实",
                     Some(Verdict::Incomplete) => "检查未完成，阻断能力待核实",

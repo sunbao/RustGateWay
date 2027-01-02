@@ -206,6 +206,126 @@ fn retries_survive_an_absent_display_without_releasing_or_replaying_content() {
     lab.no_connection();
 }
 
+// Only the native capture sees the synthetic mismatch. Keep the real peer
+// on the same loopback socket for every ordinary permission check.
+#[test]
+fn losing_identity_during_unread_capture_retires_only_that_connection() {
+    use crate::gateway::coverage::{Function, Proof};
+
+    static GAPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    struct CaptureGap(NativePeer);
+    impl Caller for CaptureGap {
+        fn identify(socket: &TcpStream) -> io::Result<Self> {
+            NativePeer::identify(socket).map(Self)
+        }
+        fn allows(&self, socket: &TcpStream, image: &Path) -> bool {
+            self.0.allows(socket, image)
+        }
+        fn rejection_origin<'a>(
+            &'a self,
+            socket: &'a TcpStream,
+            image: &'a Path,
+        ) -> io::Result<Option<rustgateway_peer::RejectionOrigin<'a>>> {
+            assert!(self.0.allows(socket, image));
+            let result = self
+                .0
+                .rejection_origin(socket, Path::new(r"C:\fixture\unrelated-image.exe"));
+            assert!(matches!(&result, Err(e) if e.kind() == io::ErrorKind::PermissionDenied));
+            assert!(self.0.allows(socket, image));
+            GAPS.fetch_add(1, Ordering::Relaxed);
+            result
+        }
+    }
+
+    let mut lab = Lab::with_proof(
+        TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(),
+        ReceiverProof::FullInput(Function::Draft),
+    );
+    let (sender, mut mailbox, owner) = notices::channel();
+    let sender = Arc::new(sender);
+    Arc::get_mut(&mut lab.endpoint.session)
+        .unwrap()
+        .original_inbox = Arc::downgrade(&sender);
+    let session = &lab.endpoint.session;
+    let healthy = || {
+        let (reply, received) = lab.observe_delivery(
+            || lab.call_as::<NativePeer>(&lab.frame("/v1/responses", SAFE)),
+            |request| {
+                assert!(request.ends_with(SAFE));
+                assert_eq!(request.matches(SECRET).count(), 1);
+            },
+        );
+        assert!(reply.starts_with("HTTP/1.1 200 ") && received.is_some());
+    };
+    healthy();
+    let old = session.coverage.lock().unwrap().latest().unwrap().clone();
+    let mut stopped = true;
+    for body in [SAFE, RISK] {
+        let (reply, received) = lab.observe_delivery(
+            || lab.call_as::<CaptureGap>(&lab.frame("/v1/responses", body)),
+            |request| {
+                assert!(request.ends_with(body));
+                assert_eq!(request.matches(SECRET).count(), 1);
+            },
+        );
+        let events = lab.events.lock().unwrap().len() - 1;
+        println!(
+            "capture gap: safe={} status={:?} events={events} unread={} upstream={received:?}",
+            body == SAFE,
+            reply.split_whitespace().nth(1),
+            owner.outstanding(),
+        );
+        stopped &= reply.is_empty() && received.is_none() && events == 0;
+        assert!(mailbox.current().is_none());
+        assert_eq!(owner.outstanding(), 0);
+    }
+    assert_eq!(GAPS.load(Ordering::Relaxed), 2);
+    assert!(stopped);
+    assert!(!session.snapshot.revoked());
+    assert!(
+        session
+            .coverage
+            .lock()
+            .unwrap()
+            .confirm(&old, Proof::DeliveredOnce)
+    );
+    healthy();
+    assert_eq!(lab.events.lock().unwrap().len(), 2);
+    drop(sender);
+    owner.finish_within(LIMIT).unwrap();
+}
+
+#[test]
+fn no_inbox_or_inapplicable_capture_never_substitutes_for_review() {
+    let (sender, mut mailbox, owner) = notices::channel();
+    let sender = Arc::new(sender);
+    let mut lab = Lab::new();
+    Arc::get_mut(&mut lab.endpoint.session)
+        .unwrap()
+        .original_inbox = Arc::downgrade(&sender);
+
+    fn check<C: Caller>(lab: &Lab) {
+        let submit = |body| lab.call_as::<C>(&lab.frame("/v1/responses", body));
+        assert!(submit(RISK).starts_with("HTTP/1.1 403 "));
+        lab.no_connection();
+        let (reply, received) = lab.observe_delivery(
+            || submit(SAFE),
+            |request| {
+                assert!(request.ends_with(SAFE));
+                assert_eq!(request.matches(SECRET).count(), 1);
+            },
+        );
+        assert!(reply.starts_with("HTTP/1.1 200 ") && received.is_some());
+    }
+    check::<SyntheticCaller>(&lab);
+    assert!(mailbox.current().is_none());
+    drop(sender);
+    assert!(lab.endpoint.session.original_inbox.upgrade().is_none());
+    check::<NativePeer>(&lab);
+    assert_eq!(owner.outstanding(), 0);
+    owner.finish_within(LIMIT).unwrap();
+}
+
 #[test]
 fn unauthenticated_or_nonmodel_requests_cannot_enqueue_a_private_receipt() {
     let (sender, mut mailbox, owner) = notices::channel();

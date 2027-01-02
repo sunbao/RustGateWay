@@ -1,8 +1,33 @@
 # RustGateway 个人版 0.1.0 验收记录
 
-本页保留 2027-01-01 的[首批源码](https://github.com/sunbao/RustGateWay/tree/d903d378a7e39c86563595a266c4bced0009408e)实测。开源首页合入时的文件校验见验收方法。
+本页先列当前网关的隔离复验。下方保留[首批源码](https://github.com/sunbao/RustGateWay/tree/2316cce0c844dbf1a2f86d942ece01bdc80f619d)的历史记录和测量方法。
 
 [验收方法](validation.md) · [源码说明](../README.md)
+
+## 本机网关复验
+
+**设备保护验收失败，不能部署。** Windows x64，Rust 1.101.0，[138 项输入](evidence/gateway-deadline-source.sha256)。所有接收端、应用和样本均为自有隔离测试。下列三项测量成功复现了未审送达。应用字节包含 HTTP 头和正文，不含 TLS 握手。临时端口位数会影响头部长度。
+
+| 本应零送达的路径 | 本次接收端实测 | 判定 |
+|---|---|---|
+| [共享 TLS](../src/gateway/serve/tests/steering.rs) | 监听可用、许可撤销、监听停止时，同一接收端每轮都收到模型摘要、查询结果、草稿、预上传各一次，依次为 125、138、136、140 字节。普通登录、查询、同步另计 | AC-009、081 和 NFR-005 失败，共 12 次 |
+| 另一条共享 TLS 连接 | 同样三种状态，项目规则、压缩历史每轮各一次，每份 372 字节，含 256 字节正文。普通同步另计 | AC-081 和 NFR-005 失败，另 6 次 |
+| [点击发送前的存储直传](../src/gateway/serve/tests/content/preupload/storage.rs) | 独立存储端收到 171 字节，含正文 27 字节。模型端 0 字节，网关 0 事件。普通同步 144 字节单独计量 | AC-007、081 和 NFR-005 失败。随后拒绝引用无法撤回首跳 |
+
+### 已经进入网关的请求
+
+| 条件 | 独立对照与观察 |
+|---|---|
+| [草稿完整性](../src/gateway/serve/tests/content/drafts.rs)与[文件分片](../src/gateway/serve/tests/content/preupload/fragments.rs) | 无法证明一次提交包含完整输入时，首段、重试和末段分别被拒，均未连接上游。相同安全内容有对应协议的证明时仅送达一次。证明限测试适配器，不能由请求、策略或[本机配置](../tests/gateway_config.rs)授予。文件还须允许独立上传 |
+| [在混入普通业务前分开入口](../src/gateway/serve/tests/content/preupload/dedicated.rs) | 草稿、项目规则、历史、工具回填、摘要共 5 次送达模型端，附件 1 次送达存储端。风险、换错证书、撤销许可、关闭入口分别复测，两端均无新增送达。错误接收方 0 应用字节、0 凭据。普通业务连接没有额外内容 |
+| [首次写出前](../src/gateway/serve/tests/identity/admission.rs)与[部分送达](../src/gateway/serve/tests/identity/partial.rs) | 已撤销许可时只收到客户端握手起始消息。审批后尚未写出时失效，上游 0 应用字节。独立对照在首段写出后撤销策略或切换合成身份，后续 0 字节，先前 16,384 字节已到达，不能报告为未发送 |
+| [排队与接收](../src/gateway/serve/tests/dispatch/deadline.rs) | 从接受连接起，排队、握手和 HTTP 输入共用 6 秒。排队后末字节迟到的请求返回 409，上游 0 连接。并发正常请求和主动重新提交的完整请求各送达一次。[独立文件](../src/gateway/serve/tests/content/preupload/deadline.rs)另测收件超时，不计为对话覆盖 |
+| [审查停滞](../src/gateway/serve/tests/attribution/deadline.rs) | 对话入口用 400 毫秒测试预算，在审查结果交回前暂停。没有新请求时维护也撤回过期证明。另一个请求可正常完成，解除暂停后旧请求返回 503，未补发，也未撤掉新证明。这不验证生产环境 15 秒内终止线程 |
+| [调用方归属](../src/gateway/serve/tests/notice.rs)与[状态有效期](../src/gateway/serve/tests/dispatch/evidence.rs) | 个别连接失去身份时不向其他登录回复，健康入口仍能处理新请求。策略、配置或许可失效时旧保护证明不可再用。接入状态与保护能力分列，真实应用的 29 项功能仍均为未覆盖 |
+
+[合成语料](../src/gateway/serve/tests/content/corpus.rs)中 500 份风险输入在上游连接前拒绝，500 份安全输入各送达一次。与历史复用相同样本。复验这些对照不需要 OCR 模型，不能据此推算图文识别率。
+
+真实接入配方仍停用。清单内所有模型目的地强制经网关、系统解析损坏时禁止直连、真实上游、多人切换和 macOS 运行均未验证。整个客户端退出后未读仍会丢失。十路并发的历史额外延迟超过建议值。
 
 ## 第一阶段客户端隔离联调（2027-01-01）
 

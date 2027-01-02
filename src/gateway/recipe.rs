@@ -1,6 +1,7 @@
 //! A candidate describes an application version and a narrow configuration edit.
 //! Only a vetted adapter can create a binding that performs the edit.
 
+use super::config::Protocol;
 use edit::Original;
 use journal::Receipt;
 use std::{
@@ -48,9 +49,10 @@ struct RouteGrant {
     // Only a vetted adapter for a dedicated operation can set this.
     // A generic provider URL, prompt or caller-supplied label is not proof.
     function: Option<super::coverage::Function>,
-    // The adapter has independently established that this route always
-    // supplies one whole object, never a separately valid unmarked slice.
-    whole_file_per_request: bool,
+    // A vetted adapter must establish that every request on this route
+    // contains a complete logical input for this protocol. A function
+    // label alone cannot distinguish a draft snapshot from a delta.
+    complete_input_for: Option<Protocol>,
     certificate: Vec<u8>,
     token: Option<Zeroizing<String>>,
 }
@@ -83,7 +85,7 @@ pub(crate) fn isolated_binding<'a>(
             image: image.to_owned(),
             authority: authority.to_owned(),
             function: None,
-            whole_file_per_request: false,
+            complete_input_for: None,
             token: token.map(|s| Zeroizing::new(s.to_owned())),
         },
         check: Box::new(|| Ok(())),
@@ -114,13 +116,13 @@ impl Change {
 }
 
 impl Binding<'_> {
-    pub(super) fn whole_file_per_request(&self) -> bool {
-        self.grant.whole_file_per_request
+    pub(super) fn complete_input_for(&self) -> Option<Protocol> {
+        self.grant.complete_input_for
     }
 
     #[cfg(test)]
-    pub(super) fn attest_whole_files_in_lab(&mut self) {
-        self.grant.whole_file_per_request = true;
+    pub(super) fn attest_complete_input_in_lab(&mut self, protocol: Protocol) {
+        self.grant.complete_input_for = Some(protocol);
     }
 
     pub(super) fn function(&self) -> Option<super::coverage::Function> {
@@ -159,6 +161,51 @@ impl Binding<'_> {
 
     pub(crate) fn local_token(&self) -> Option<&str> {
         self.grant.token.as_ref().map(|s| s.as_str())
+    }
+
+    /// Check only the published application route. The caller must also
+    /// verify the current session grant and policy. Never start a transaction
+    /// here: acquiring the writer lock can create a file or clean up a stage.
+    pub(super) fn published_configuration_matches(&self) -> bool {
+        #[cfg(test)]
+        if self.home.as_os_str().is_empty()
+            && self.state.as_os_str().is_empty()
+            && self.journal_key.is_none()
+        {
+            // Only isolated transport tests have no application files.
+            return true;
+        }
+        if self.validate_directories().is_err() {
+            return false;
+        }
+        let Ok(Some(saved)) = files::read(&self.state.join(RECEIPT)) else {
+            return false;
+        };
+        let Ok(record) = Receipt::decode(&saved, self) else {
+            return false;
+        };
+        if !record.published {
+            return false;
+        }
+        let Ok(Some(config)) = files::read(&self.home.join(FILE)) else {
+            return false;
+        };
+        let config = Zeroizing::new(config);
+        if !matches!(
+            edit::owns(self.recipe, Some(&config), record.owner),
+            Ok(true)
+        ) {
+            return false;
+        }
+        // Ownership survives selector and endpoint edits. Reuse the exact
+        // in-memory recipe validation and require that no edit is needed.
+        edit::install(
+            self.recipe,
+            Some(&config),
+            Some(record.original),
+            record.owner,
+        )
+        .is_ok_and(|(_, edited)| Zeroizing::new(edited) == config)
     }
 
     pub(crate) fn confirm_receiver(&self, certificate_der: &[u8]) -> Result<(), RecipeError> {

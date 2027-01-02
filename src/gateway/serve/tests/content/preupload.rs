@@ -1,6 +1,8 @@
 //! A single isolated first-hop upload. Only these synthetic adapters have
 //! Files authority. No JSON recipe or Responses listener can acquire it.
 use super::*;
+mod deadline;
+mod dedicated;
 mod fragments;
 mod storage;
 

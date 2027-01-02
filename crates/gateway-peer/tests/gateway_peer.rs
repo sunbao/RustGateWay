@@ -94,36 +94,19 @@ fn verified_client_fin_after_rejection_preserves_only_the_original_notification(
 }
 
 #[cfg(windows)]
-#[test]
-fn client_image_is_distinct_from_same_named_server() {
-    use std::io::{Read, Write};
+const CHILD: &str = "RUSTGATEWAY_SYNTHETIC_PEER";
+
+#[cfg(windows)]
+fn start_caller(
+    listener: &TcpListener,
+    image: &std::path::Path,
+) -> (std::process::Child, TcpStream) {
+    use std::io::Write;
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
-    const CHILD: &str = "RUSTGATEWAY_SYNTHETIC_PEER";
     let timeout = Duration::from_secs(10);
-    if std::env::var_os(CHILD).is_some() {
-        let mut bytes = [0; 2];
-        std::io::stdin().read_exact(&mut bytes).unwrap();
-        let mut socket =
-            TcpStream::connect((Ipv4Addr::LOCALHOST, u16::from_le_bytes(bytes))).unwrap();
-        socket.set_read_timeout(Some(timeout)).unwrap();
-        socket.read_exact(&mut [0; 1]).unwrap();
-        return;
-    }
-
-    // The only executable copied and run here is this synthetic test itself.
-    let image = std::env::current_exe().unwrap();
-    let directory = image
-        .parent()
-        .unwrap()
-        .join(format!("test-peer-{}", std::process::id()));
-    std::fs::create_dir(&directory).unwrap();
-    let copy = directory.join(image.file_name().unwrap());
-    std::fs::copy(&image, &copy).unwrap();
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    listener.set_nonblocking(true).unwrap();
-    let mut child = Command::new(&copy)
+    let mut child = Command::new(image)
         .args(["--exact", "client_image_is_distinct_from_same_named_server"])
         .env_clear()
         .env("SystemRoot", std::env::var_os("SystemRoot").unwrap())
@@ -149,6 +132,38 @@ fn client_image_is_distinct_from_same_named_server() {
             Err(error) => panic!("test accept failed: {error}"),
         }
     };
+    (child, socket)
+}
+
+#[cfg(windows)]
+#[test]
+fn client_image_is_distinct_from_same_named_server() {
+    use std::io::{Read, Write};
+    use std::time::Duration;
+
+    let timeout = Duration::from_secs(10);
+    if std::env::var_os(CHILD).is_some() {
+        let mut bytes = [0; 2];
+        std::io::stdin().read_exact(&mut bytes).unwrap();
+        let mut socket =
+            TcpStream::connect((Ipv4Addr::LOCALHOST, u16::from_le_bytes(bytes))).unwrap();
+        socket.set_read_timeout(Some(timeout)).unwrap();
+        socket.read_exact(&mut [0; 1]).unwrap();
+        return;
+    }
+
+    // The only executable copied and run here is this synthetic test itself.
+    let image = std::env::current_exe().unwrap();
+    let directory = image
+        .parent()
+        .unwrap()
+        .join(format!("test-peer-{}", std::process::id()));
+    std::fs::create_dir(&directory).unwrap();
+    let copy = directory.join(image.file_name().unwrap());
+    std::fs::copy(&image, &copy).unwrap();
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let (mut child, socket) = start_caller(&listener, &copy);
     let peer = Peer::identify(&socket);
     let accepted_copy = peer.as_ref().is_ok_and(|p| p.allows(&socket, &copy));
     let accepted_server = peer.as_ref().is_ok_and(|p| p.allows(&socket, &image));
@@ -168,6 +183,56 @@ fn client_image_is_distinct_from_same_named_server() {
     assert!(!accepted_server);
     assert!(!accepted_after_exit);
     assert_eq!(notice_after_exit, Some(false));
+}
+
+// Three invocations of this test program, one Windows login, one listener.
+// Keep B connected across A's orderly exit and C's independent connection.
+#[cfg(windows)]
+#[test]
+fn same_image_processes_keep_individual_connections_across_a_restart() {
+    use std::io::Write;
+
+    let image = std::env::current_exe().unwrap();
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let (mut first, a) = start_caller(&listener, &image);
+    let (mut second, b) = start_caller(&listener, &image);
+    assert!(first.id() != second.id());
+    let pa = Peer::identify(&a).unwrap();
+    let pb = Peer::identify(&b).unwrap();
+    let distinct = |p: &Peer, own: &TcpStream, other: &TcpStream| {
+        assert!(p.allows(own, &image));
+        assert!(!p.allows(other, &image));
+        assert!(p.capture_rejection_origin(other, &image).is_none());
+    };
+    distinct(&pa, &a, &b);
+    distinct(&pb, &b, &a);
+    let receipt_a = pa.capture_rejection_origin(&a, &image).unwrap();
+    let receipt_b = pb.capture_rejection_origin(&b, &image).unwrap();
+    (&a).write_all(&[1]).unwrap();
+    assert!(first.wait().unwrap().success());
+    assert!(!pa.allows(&a, &image));
+    assert!(Peer::identify(&a).is_err());
+    assert!(pb.allows(&b, &image));
+
+    let (mut third, c) = start_caller(&listener, &image);
+    assert!(second.id() != third.id());
+    let pc = Peer::identify(&c).unwrap();
+    distinct(&pc, &c, &b);
+    distinct(&pb, &b, &c);
+    distinct(&pc, &c, &a);
+    assert!(!pa.allows(&c, &image));
+    assert!(pa.capture_rejection_origin(&c, &image).is_none());
+    assert!(!receipt_a.confirm());
+    assert!(receipt_b.confirm());
+    assert!(pc.capture_rejection_origin(&c, &image).unwrap().confirm());
+    (&c).write_all(&[1]).unwrap();
+    assert!(third.wait().unwrap().success());
+    assert!(pb.allows(&b, &image));
+    (&b).write_all(&[1]).unwrap();
+    assert!(second.wait().unwrap().success());
+    assert!(!pb.allows(&b, &image));
+    assert!(!pc.allows(&c, &image));
 }
 
 // Exercise the unsupported macOS path on development hosts without claiming

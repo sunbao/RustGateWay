@@ -76,12 +76,21 @@ fn resolve(name: impl ToSocketAddrs + Send + 'static, timeout: Duration) -> io::
     })?
 }
 
+// Isolated tests can pause at a completed write or an authorized read.
+// Only byte counts and a resume channel cross this boundary.
+#[cfg(test)]
+type IoProbe = mpsc::Sender<(usize, mpsc::Sender<()>)>;
+
 pub(crate) struct Upstream {
     host: String,
     port: u16,
     config: Arc<ClientConfig>,
     #[cfg(test)]
     synthetic: bool,
+    #[cfg(test)]
+    pub(super) first_part: Option<IoProbe>,
+    #[cfg(test)]
+    pub(super) next_read: Option<IoProbe>,
 }
 
 impl Upstream {
@@ -122,6 +131,10 @@ impl Upstream {
             config: Arc::new(config),
             #[cfg(test)]
             synthetic: false,
+            #[cfg(test)]
+            first_part: None,
+            #[cfg(test)]
+            next_read: None,
         })
     }
 
@@ -252,7 +265,15 @@ impl Upstream {
             }
             // Transfer ownership to the write phase. No request or credential
             // buffer survives into response processing, including long SSEs.
+            #[cfg(test)]
+            {
+                wire.first_part = self.first_part.as_ref();
+            }
             wire.send_request(&mut tls, request, &sent)?;
+            #[cfg(test)]
+            {
+                wire.next_read = self.next_read.as_ref();
+            }
             let mut output = Output {
                 writer: downstream,
                 permit: &permit,
@@ -284,6 +305,10 @@ struct Wire<'a> {
     sent: Option<&'a Cell<bool>>,
     rx_remaining: usize,
     tx_remaining: usize,
+    #[cfg(test)]
+    first_part: Option<&'a IoProbe>,
+    #[cfg(test)]
+    next_read: Option<&'a IoProbe>,
 }
 
 impl<'a> Wire<'a> {
@@ -295,6 +320,10 @@ impl<'a> Wire<'a> {
             sent: None,
             rx_remaining: MAX_WIRE,
             tx_remaining: MAX_WIRE,
+            #[cfg(test)]
+            first_part: None,
+            #[cfg(test)]
+            next_read: None,
         }
     }
 
@@ -314,6 +343,13 @@ impl<'a> Wire<'a> {
                     return Err(io::ErrorKind::WriteZero.into());
                 }
             }
+            #[cfg(test)]
+            if let Some(probe) = self.first_part.take() {
+                let (resume, wait) = mpsc::channel();
+                probe.send((part.len(), resume)).unwrap();
+                wait.recv_timeout(WRITE)
+                    .expect("test receiver did not resume");
+            }
         }
         drop(request);
         Ok(())
@@ -327,6 +363,16 @@ impl Read for Wire<'_> {
         }
         self.socket
             .set_read_timeout(Some((self.permit)()?.min(READ)))?;
+        #[cfg(test)]
+        if let Some(probe) = self.next_read {
+            let (resume, wait) = mpsc::channel();
+            if probe.send((self.rx_remaining, resume)).is_ok() {
+                wait.recv_timeout(WRITE)
+                    .expect("test sender did not resume");
+            } else {
+                self.next_read = None;
+            }
+        }
         let limit = self.rx_remaining.min(buf.len());
         let n = self.socket.read(&mut buf[..limit])?;
         self.rx_remaining -= n;
