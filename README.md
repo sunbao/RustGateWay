@@ -59,7 +59,7 @@ cargo test --offline --locked
 cargo test --offline --locked --features gateway-tls -- --test-threads=4
 ```
 
-[本次网关修复与限制](docs/acceptance.md#本机网关复验) · [复验步骤与源码校验](docs/validation.md) · [首批测量记录](docs/evidence/gateway-recovery-checks.txt) · [变更记录](CHANGELOG.md)
+[网关修复与限制](docs/acceptance.md#本机网关复验) · [配置故障与上游送达](docs/evidence/gateway-runtime-checks.md) · [复验步骤与源码校验](docs/validation.md) · [首批测量记录](docs/evidence/gateway-recovery-checks.txt) · [变更记录](CHANGELOG.md)
 
 ## 路线图
 

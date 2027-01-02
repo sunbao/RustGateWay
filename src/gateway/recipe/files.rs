@@ -5,6 +5,8 @@
 use super::{
     Binding, LOCK, RecipeError,
     RecipeError::{Conflict, Unavailable},
+    ReconcileError,
+    ReconcileError::{Retry, State},
 };
 use std::{
     fs::{self, File, Metadata, OpenOptions},
@@ -19,6 +21,11 @@ const STAGE: &str = "codex-write.tmp";
 pub(super) struct Transaction {
     _lock: File,
     stage: PathBuf,
+}
+
+pub(super) enum Destination<'a> {
+    Application(&'a Path),
+    Receipt(&'a Path),
 }
 
 struct Staged<'a>(Option<&'a Path>);
@@ -88,19 +95,22 @@ impl Binding<'_> {
         Ok(())
     }
 
-    pub(super) fn lock(&self) -> Result<Transaction, RecipeError> {
-        self.validate_directories()?;
+    pub(super) fn lock(&self) -> Result<Transaction, ReconcileError> {
+        self.validate_directories().map_err(State)?;
         let path = self.state.join(LOCK);
         let file = writable()
-            .create_new(!exists(&path)?)
+            .create_new(!exists(&path).map_err(State)?)
             .open(path)
-            .map_err(|_| Unavailable)?;
-        file.try_lock().map_err(|_| Unavailable)?;
+            .map_err(|_| State(Unavailable))?;
+        file.try_lock().map_err(|e| match e {
+            fs::TryLockError::WouldBlock => ReconcileError::WriterBusy,
+            fs::TryLockError::Error(_) => State(Unavailable),
+        })?;
         let stage = self.state.join(STAGE);
         // Only the adapter's one reserved stage can be cleaned up after a
         // crash. Never enumerate or remove files in the application directory.
-        if exists(&stage)? {
-            fs::remove_file(&stage).map_err(|_| Unavailable)?;
+        if exists(&stage).map_err(State)? {
+            fs::remove_file(&stage).map_err(|_| State(Unavailable))?;
         }
         Ok(Transaction { _lock: file, stage })
     }
@@ -134,11 +144,14 @@ fn open(path: &Path) -> Result<Option<File>, RecipeError> {
     Ok(Some(file))
 }
 
-fn contents(file: &File) -> Result<String, RecipeError> {
+pub(super) fn contents(file: &File) -> Result<String, RecipeError> {
     let mut s = String::new();
     file.take((MAX + 1) as u64)
         .read_to_string(&mut s)
-        .map_err(|_| Conflict)?;
+        .map_err(|error| match error.kind() {
+            io::ErrorKind::InvalidData => Conflict,
+            _ => Unavailable,
+        })?;
     if s.len() > MAX {
         return Err(Conflict);
     }
@@ -147,6 +160,17 @@ fn contents(file: &File) -> Result<String, RecipeError> {
 
 pub(super) fn read(path: &Path) -> Result<Option<String>, RecipeError> {
     open(path)?.as_ref().map(contents).transpose()
+}
+
+/// Only the contents of a regular recovery file can fail locally. Unsafe
+/// storage, missing directory authority or a failed open remains terminal.
+pub(super) fn read_receipt(path: &Path) -> Result<Option<String>, ReconcileError> {
+    open(path)
+        .map_err(State)?
+        .as_ref()
+        .map(contents)
+        .transpose()
+        .map_err(ReconcileError::receipt)
 }
 
 pub(super) fn unchanged(path: &Path, before: Option<&str>) -> Result<Option<File>, RecipeError> {
@@ -158,42 +182,69 @@ pub(super) fn unchanged(path: &Path, before: Option<&str>) -> Result<Option<File
     Ok(guard)
 }
 
+pub(super) fn unchanged_receipt(
+    path: &Path,
+    before: Option<&str>,
+) -> Result<Option<File>, ReconcileError> {
+    // As on the first read, the file slot itself must be trusted. A changed
+    // payload cancels this transaction without affecting independent routes.
+    let guard = open(path).map_err(State)?;
+    let observed = guard
+        .as_ref()
+        .map(contents)
+        .transpose()
+        .map_err(ReconcileError::receipt)?;
+    if observed.as_deref() != before {
+        return Err(ReconcileError::Receipt);
+    }
+    Ok(guard)
+}
+
 impl Transaction {
     pub(super) fn replace(
         &self,
-        path: &Path,
+        destination: Destination<'_>,
         before: Option<&str>,
         after: &str,
-        authorize: impl Fn() -> Result<(), RecipeError>,
-        check: impl FnOnce() -> Result<Option<File>, RecipeError>,
-    ) -> Result<(), RecipeError> {
+        authorize: impl Fn() -> Result<(), ReconcileError>,
+        check: impl FnOnce() -> Result<Option<File>, ReconcileError>,
+    ) -> Result<(), ReconcileError> {
+        let (path, target_error): (_, fn(RecipeError) -> ReconcileError) = match destination {
+            Destination::Application(path) => (path, Retry),
+            Destination::Receipt(path) => (path, State),
+        };
         if after.len() > MAX {
-            return Err(Conflict);
+            return Err(State(Conflict));
         }
         authorize()?;
         let mut out = writable()
             .create_new(true)
             .open(&self.stage)
-            .map_err(|_| Unavailable)?;
+            .map_err(|_| State(Unavailable))?;
         let mut cleanup = Staged(Some(&self.stage));
         out.write_all(after.as_bytes())
             .and_then(|_| out.sync_all())
-            .map_err(|_| Unavailable)?;
+            .map_err(|_| State(Unavailable))?;
         drop(out);
         let _other = check()?;
-        let _staged = unchanged(&self.stage, Some(after))?;
-        let _target = unchanged(path, before)?;
+        let _staged = unchanged(&self.stage, Some(after)).map_err(State)?;
+        let _target = match destination {
+            Destination::Application(_) => unchanged(path, before).map_err(Retry)?,
+            Destination::Receipt(_) => unchanged_receipt(path, before)?,
+        };
         // Validation and the two bounded rereads can outlive the policy.
         authorize()?;
         if before.is_none() {
             // A create must not overwrite a newly arrived application file.
-            fs::hard_link(&self.stage, path).map_err(|e| match e.kind() {
-                io::ErrorKind::AlreadyExists => Conflict,
-                _ => Unavailable,
+            fs::hard_link(&self.stage, path).map_err(|e| {
+                target_error(match e.kind() {
+                    io::ErrorKind::AlreadyExists => Conflict,
+                    _ => Unavailable,
+                })
             })?;
-            fs::remove_file(&self.stage).map_err(|_| Unavailable)?;
+            fs::remove_file(&self.stage).map_err(|_| State(Unavailable))?;
         } else {
-            fs::rename(&self.stage, path).map_err(|_| Unavailable)?;
+            fs::rename(&self.stage, path).map_err(|_| target_error(Unavailable))?;
         }
         cleanup.0 = None;
         Ok(())

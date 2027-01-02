@@ -377,7 +377,10 @@ fn a_binary_upload_has_no_application_bytes_for_either_wrong_tls_identity() {
     assert!(lab.events.lock().unwrap().is_empty());
     let failed =
         identity::wrong_provider(&mut lab, |lab| lab.call_bytes_as::<UploadCaller>(&frame));
-    assert_upload_reply(&failed, 503, "not_sent");
+    assert_upload_reply(&failed, 502, "not_sent");
+    assert!(
+        failed.contains("upstream_unreachable") && failed.contains("模型服务不可达，本次未发送")
+    );
     assert!(!failed.contains("same.docx"));
     let (reply, received) = delayed(&mut lab, &frame, split, true);
     assert!(reply.starts_with("HTTP/1.1 200 "));
@@ -385,7 +388,7 @@ fn a_binary_upload_has_no_application_bytes_for_either_wrong_tls_identity() {
     let events = lab.events.lock().unwrap();
     assert_eq!(
         events.iter().map(|e| e.verdict).collect::<Vec<_>>(),
-        [Verdict::Unavailable, Verdict::Sent]
+        [Verdict::UpstreamUnreachable, Verdict::Sent]
     );
 }
 

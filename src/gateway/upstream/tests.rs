@@ -140,6 +140,16 @@ fn one_exact_http11_request_and_only_safe_response_headers() {
 
 #[test]
 fn untrusted_root_or_wrong_name_writes_no_application_data() {
+    // A TLS library error can also originate on this machine. The same
+    // InvalidData wrapper must not turn local failures into peer failures.
+    for local in [
+        rustls::Error::FailedToGetCurrentTime,
+        rustls::Error::FailedToGetRandomBytes,
+        rustls::Error::General("local fixture".into()),
+    ] {
+        let error = io::Error::new(io::ErrorKind::InvalidData, local);
+        assert!(!unreachable(&connection_failure(error)));
+    }
     let peer = Site::new();
     let wrong = Site::new();
     for upstream in [
@@ -166,6 +176,7 @@ fn untrusted_root_or_wrong_name_writes_no_application_data() {
                 .unwrap_err()
         });
         assert!(!may_have_sent(&error));
+        assert!(unreachable(&error));
         assert!(!started && output.is_empty());
         assert!(!format!("{error:?}").contains("other.invalid"));
         peer.no_other_connection();
@@ -188,6 +199,7 @@ fn redirect_or_interruption_never_replays_or_echoes_upstream_errors() {
         let (result, started, response) = Site::new().exchange(reply);
         let error = result.unwrap_err();
         assert!(may_have_sent(&error));
+        assert!(!unreachable(&error));
         assert!(!format!("{error:?}").contains("secret-path"));
         assert!(!started && response.is_empty());
         redirect_target.no_other_connection();
@@ -218,6 +230,7 @@ fn cancellation_or_wrong_authority_or_more_than_one_request_never_connects() {
             )
             .unwrap_err();
         assert!(!may_have_sent(&error));
+        assert!(!unreachable(&error));
         peer.no_other_connection();
     }
     let error = upstream
@@ -229,6 +242,7 @@ fn cancellation_or_wrong_authority_or_more_than_one_request_never_connects() {
         )
         .unwrap_err();
     assert!(!may_have_sent(&error));
+    assert!(!unreachable(&error));
     assert!(!format!("{error:?}").contains("sensitive-test-value"));
     peer.no_other_connection();
 }
@@ -345,13 +359,22 @@ fn lookup_expiry_discards_a_late_answer_without_connection() {
     }
     let timeout = resolve(Late, Duration::from_millis(10)).unwrap_err();
     assert_eq!(timeout.kind(), io::ErrorKind::TimedOut);
-    assert!(resolve(SocketAddr::from(([127, 0, 0, 1], 443)), LIMIT).is_err());
+    assert!(unreachable(&timeout));
+    let blocked = resolve(SocketAddr::from(([127, 0, 0, 1], 443)), LIMIT).unwrap_err();
+    assert_eq!(blocked.kind(), io::ErrorKind::PermissionDenied);
+    assert!(!unreachable(&blocked));
     let expected = SocketAddr::from(([192, 0, 2, 1], 443));
     assert_eq!(resolve(expected, LIMIT).unwrap(), expected);
 }
 
 #[test]
 fn handshake_revocation_is_final_even_if_the_next_check_would_succeed() {
+    for local_failure in [io::ErrorKind::WouldBlock, io::ErrorKind::TimedOut] {
+        revoke_at_handshake(local_failure);
+    }
+}
+
+fn revoke_at_handshake(local_failure: io::ErrorKind) {
     use std::sync::atomic::{AtomicBool, Ordering};
     let peer = Site::new();
     let revoked = AtomicBool::new(false);
@@ -372,7 +395,7 @@ fn handshake_revocation_is_final_even_if_the_next_check_would_succeed() {
                 &mut started,
                 || {
                     if revoked.swap(false, Ordering::SeqCst) {
-                        Err(io::ErrorKind::WouldBlock.into())
+                        Err(local_failure.into())
                     } else {
                         Ok(())
                     }
@@ -381,6 +404,7 @@ fn handshake_revocation_is_final_even_if_the_next_check_would_succeed() {
             .unwrap_err()
     });
     assert!(!may_have_sent(&error));
+    assert!(!unreachable(&error), "local check was {local_failure:?}");
     assert!(!started && output.is_empty());
     peer.no_other_connection();
 }

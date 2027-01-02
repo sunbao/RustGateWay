@@ -6,15 +6,15 @@
 
 ## 核对输入
 
-在本次提交的干净检出中用 PowerShell 核对[138 项构建和测试输入](evidence/gateway-peer-source.sha256)。源码以 Git 中的原始字节计数，换行转换也会改变校验值。清单用于比对实验输入，不能认证发布者。
+在本次提交的干净检出中用 PowerShell 核对[140 项构建和测试输入](evidence/gateway-runtime-source.sha256)。源码以 Git 中的原始字节计数，换行转换也会改变校验值。清单用于比对实验输入，不能认证发布者。
 
-历史输入请在对应的提交核对。[首批源码](https://github.com/sunbao/RustGateWay/tree/2316cce0c844dbf1a2f86d942ece01bdc80f619d)的[原始复验清单](evidence/gateway-recovery-source.sha256)和[开源首页合入时](https://github.com/sunbao/RustGateWay/tree/91052d12b8c1881126f0dcde5d6c050e226a013a)的[公开清单](evidence/gateway-open-source.sha256)各有 126 项，只有两份 Cargo.toml 的许可和仓库元数据不同。本次相对公开清单保留 103 项、修改 23 项、新增 12 项。与[网关代码复验清单](evidence/gateway-deadline-source.sha256)相比，仅 `packaging/windows/Check-Gateway.cmd` 改变。
+历史输入请在对应的提交核对。[首批源码](https://github.com/sunbao/RustGateWay/tree/2316cce0c844dbf1a2f86d942ece01bdc80f619d)的[原始复验清单](evidence/gateway-recovery-source.sha256)和[开源首页合入时](https://github.com/sunbao/RustGateWay/tree/91052d12b8c1881126f0dcde5d6c050e226a013a)的[公开清单](evidence/gateway-open-source.sha256)各有 126 项，只有两份 Cargo.toml 的许可和仓库元数据不同。本次相对公开清单保留 97 项、修改 29 项、新增 14 项。此前[网关代码复验清单](evidence/gateway-deadline-source.sha256)和[归属补测清单](evidence/gateway-peer-source.sha256)各有 138 项，仅检查脚本不同。
 
 ```powershell
-$manifest = "docs/evidence/gateway-peer-source.sha256"
-if ((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash -ne "08293FBB70DA0360065CFFD45429707E8F6113D7944EF99552FA538AA1DE213C") { throw "manifest changed" }
+$manifest = "docs/evidence/gateway-runtime-source.sha256"
+if ((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash -ne "7B3047F653E013A45C44F6985DFA3D89AC2C7E790DD730419E9EBB0A106B79B6") { throw "manifest changed" }
 $rows = @(Get-Content -LiteralPath $manifest)
-if ($rows.Count -ne 138) { throw "incomplete manifest" }
+if ($rows.Count -ne 140) { throw "incomplete manifest" }
 foreach ($row in $rows) {
     $file = $row.Substring(66)
     if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $row.Substring(0,64)) { throw "mismatch $file" }
@@ -22,6 +22,8 @@ foreach ($row in $rows) {
 ```
 
 ## 使用源码和锁定依赖即可运行
+
+单独验证配置损坏、占用、另一入口、递交凭据前的故障与本人通知时，运行[运行期故障复验](evidence/gateway-runtime-checks.md#如何复核)中的两条命令。
 
 ```text
 cargo test --offline --locked
@@ -105,7 +107,7 @@ Get-Content -LiteralPath packaging/windows/Check-Gateway.cmd | Set-Content -Lite
 "exit=$LASTEXITCODE"
 ```
 
-脚本依次核对六组。前两组分别运行调用方归属的 14 项单元测试和 8 项集成测试，均要求零跳过、零筛除。第三组运行网关库测试，231 项通过、4 项跳过。最后三组分别测混合 OCR、合成语料和三条已知反例。脚本不运行文档测试，不能替代工作区回归。[首批脚本记录](evidence/gateway-recovery-checks.txt)中的 187 项是历史结果。
+脚本依次核对六组。前两组分别运行调用方归属的 14 项单元测试和 8 项集成测试，均要求零跳过、零筛除。第三组运行网关库测试，248 项通过、4 项跳过、4 项筛除。最后三组分别测混合 OCR、合成语料和三条已知反例。脚本不运行文档测试，不能替代工作区回归。[首批脚本记录](evidence/gateway-recovery-checks.txt)中的 187 项是历史结果。
 
 - 退出码 1 表示缺件、测量失败或结果不符。缺少任一测试程序或相邻 OCR 引擎、模型时，脚本在首组开始前停止。其他目录有副本也不能判通过。
 - 退出码 2 表示三组保护失败均已复现。核对共享连接 12 次、另一连接自动上下文 6 次及附件直传的存储端总量、正文与模型端字节。两种退出码均不代表设备保护通过。

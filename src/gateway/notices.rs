@@ -23,7 +23,7 @@ pub struct Notice {
 }
 
 pub const CAPACITY: usize = 64;
-pub const REASONS: [Verdict; 9] = [
+pub const REASONS: [Verdict; 10] = [
     Verdict::Privacy,
     Verdict::Credential,
     Verdict::SingleColumn,
@@ -33,6 +33,7 @@ pub const REASONS: [Verdict; 9] = [
     Verdict::Unavailable,
     Verdict::Cancelled,
     Verdict::UpstreamError,
+    Verdict::UpstreamUnreachable,
 ];
 
 pub const OPERATIONS: [Operation; 2] = [Operation::Request, Operation::FileUpload];

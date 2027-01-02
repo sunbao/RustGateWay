@@ -48,6 +48,14 @@ impl Card {
             Verdict::Cancelled if upload => "连接已关闭或提交已取消",
             Verdict::Cancelled => return "连接已关闭或提交已取消，本次请求未发送。".into(),
             Verdict::Unavailable => "审查服务不可用",
+            Verdict::UpstreamUnreachable => {
+                let message = Verdict::UPSTREAM_UNREACHABLE_MESSAGE;
+                return if upload {
+                    format!("本次文件上传 · {message}。\n{PRIOR}")
+                } else {
+                    format!("{message}。")
+                };
+            }
             Verdict::UpstreamError if upload => {
                 return format!(
                     "本次文件上传中断，无法确认是否已部分送达。\n不会自动重试，请先核对接收情况。\n{PRIOR}"
@@ -96,10 +104,10 @@ impl Card {
     }
     #[cfg(windows)]
     pub fn title(&self) -> String {
-        let status = if self.verdict == Verdict::UpstreamError {
-            "发送状态未知"
-        } else {
-            "请求已拦截"
+        let status = match self.verdict {
+            Verdict::UpstreamUnreachable => "模型服务不可达",
+            Verdict::UpstreamError => "发送状态未知",
+            _ => "请求已拦截",
         };
         let count = if self.times > 1 {
             format!(" × {}", self.times)

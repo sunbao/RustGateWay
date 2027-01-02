@@ -360,6 +360,48 @@ fn upload_context_survives_loss_and_returns_only_to_the_original_login() {
 }
 
 #[test]
+fn upstream_unreachable_is_private_and_never_asks_for_a_content_edit() {
+    let verdict = REASONS
+        .into_iter()
+        .find(|verdict| verdict.label() == "upstream_unreachable")
+        .expect("missing upstream-unreachable notification category");
+    let (sender, mut inbox, session) = channel();
+    let mut ui = SyntheticDesktop {
+        owner: Some(18),
+        ..Default::default()
+    };
+    for operation in [Operation::Request, Operation::FileUpload] {
+        sender.submit(Event {
+            operation,
+            location: Location::Request,
+            part: None,
+            ..event(verdict)
+        });
+    }
+    drop(sender);
+    inbox.poll(&mut ui);
+    assert!(ui.cards.is_empty() && session.outstanding() == 2);
+    ui.owner = Some(17);
+    for index in 0..2 {
+        inbox.poll(&mut ui);
+        let card = ui.cards[index];
+        let text = card.message();
+        assert!(text.contains("模型服务不可达，本次未发送"));
+        for forbidden in ["修改", "审查服务不可用", "命中", "已部分送达"] {
+            assert!(!text.contains(forbidden));
+        }
+        #[cfg(windows)]
+        assert!(!card.title().contains("请求已拦截"));
+        assert_eq!(text.contains("本次文件上传"), index == 1);
+        assert_eq!(text.contains("若此前有单独获准的上传"), index == 1);
+        ui.state = View::Dismissed;
+        inbox.poll(&mut ui);
+    }
+    assert_eq!(ui.cards.len(), 2);
+    session.finish_within(Duration::ZERO).unwrap();
+}
+
+#[test]
 fn overflow_preserves_both_the_operation_and_the_delivery_outcome() {
     let (sender, mut inbox, session) = channel();
     for _ in 0..CAPACITY {

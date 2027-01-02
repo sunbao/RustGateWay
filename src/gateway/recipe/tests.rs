@@ -476,8 +476,48 @@ fn a_receipt_changed_during_self_check_prevents_publication() {
         }
         Ok(())
     });
-    assert_eq!(binding.reconcile(CERT), Err(RecipeError::Conflict));
+    assert_eq!(
+        binding.maintain(CERT, || true),
+        Err(ReconcileError::Receipt)
+    );
     assert_eq!(fixture.read(), ORIGINAL);
+}
+
+#[test]
+fn a_read_failure_is_not_evidence_that_file_contents_are_malformed() {
+    let fixture = Sandbox::new();
+    let writer = fs::OpenOptions::new()
+        .write(true)
+        .open(fixture.file())
+        .unwrap();
+    assert_eq!(files::contents(&writer), Err(RecipeError::Unavailable));
+    drop(writer);
+    fs::write(fixture.file(), [0xff]).unwrap();
+    assert_eq!(files::read(&fixture.file()), Err(RecipeError::Conflict));
+    fs::write(fixture.state(), [0xff]).unwrap();
+    assert_eq!(
+        files::read_receipt(&fixture.state()),
+        Err(ReconcileError::Receipt)
+    );
+    fs::remove_file(fixture.state()).unwrap();
+    fs::create_dir(fixture.state()).unwrap();
+    let failure = fixture.binding().maintain(CERT, || true);
+    fs::remove_dir(fixture.state()).unwrap();
+    assert_eq!(failure, Err(ReconcileError::State(RecipeError::Conflict)));
+}
+
+#[test]
+fn an_adapter_failure_never_becomes_a_local_application_error() {
+    let fixture = Sandbox::new();
+    let mut binding = fixture.binding();
+    for failure in [RecipeError::Unavailable, RecipeError::Conflict] {
+        binding.check = Box::new(move || Err(failure));
+        assert_eq!(
+            binding.maintain(CERT, || true),
+            Err(ReconcileError::Guard(failure))
+        );
+    }
+    assert!(fixture.read() == ORIGINAL && !fixture.state().exists());
 }
 
 #[test]
@@ -490,7 +530,10 @@ fn an_application_edit_during_self_check_is_preserved() {
         }
         Ok(())
     });
-    assert_eq!(binding.reconcile(CERT), Err(RecipeError::Conflict));
+    assert_eq!(
+        binding.maintain(CERT, || true),
+        Err(ReconcileError::Retry(RecipeError::Conflict))
+    );
     assert_eq!(fixture.read(), "model = 'new'\n");
     assert_eq!(fs::read_dir(fixture.root.join("app")).unwrap().count(), 1);
 }

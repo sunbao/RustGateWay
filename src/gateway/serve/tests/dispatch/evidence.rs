@@ -3,6 +3,8 @@
 use super::*;
 use crate::gateway::coverage::{Access, Function, Proof, Protection};
 
+mod reconciliation;
+
 fn configured() -> (Lab, Files) {
     let mut lab = Lab::with_proof(
         TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(),
@@ -149,6 +151,7 @@ fn idle(fault: &str, pending: bool) {
         prove(&lab);
     } else {
         assert!(result.is_err() && session.snapshot.revoked());
+        assert!(updates.last().unwrap().contains("网关已停止"));
         assert_eq!(files.read(), initial);
     }
 }

@@ -4,6 +4,8 @@ use super::evidence::CertificateFailure;
 use super::*;
 use crate::gateway::coverage::{Access, Proof, Protection, render_text};
 
+mod unreachable;
+
 const BEFORE: &str = r#"{"model":"local-test","input":"before restart"}"#;
 const PENDING: &str = r#"{"model":"local-test","input":"pending during address change"}"#;
 const AFTER: &str = r#"{"model":"local-test","input":"new request after restart"}"#;
@@ -53,7 +55,7 @@ fn rejected_by_new_certificate(
         let observed = s.spawn(|| evidence::provider(lab, || Ok(())));
         let reply = lab.call(&frame);
         assert_eq!(observed.join().unwrap().unwrap(), expected);
-        assert!(reply.starts_with("HTTP/1.1 503 "));
+        assert!(reply.starts_with("HTTP/1.1 502 ") && reply.contains("upstream_unreachable"));
         assert!(
             !reply.contains(BEFORE) && !reply.contains("before restart") && !reply.contains(SECRET)
         );
@@ -61,7 +63,7 @@ fn rejected_by_new_certificate(
     lab.no_connection();
     let events = lab.events.lock().unwrap();
     assert_eq!(events.len(), 2);
-    assert_eq!(events[1].verdict, Verdict::Unavailable);
+    assert_eq!(events[1].verdict, Verdict::UpstreamUnreachable);
 }
 
 fn signed_provider(issuer: &rcgen::Issuer<'_, rcgen::KeyPair>, name: &str) -> Receiver {
@@ -148,7 +150,7 @@ fn trusted_issuer_with_a_different_dns_name_cannot_receive_the_gateway_request()
     let events = lab.events.lock().unwrap();
     assert_eq!(
         events.iter().map(|e| e.verdict).collect::<Vec<_>>(),
-        [Verdict::Sent, Verdict::Unavailable, Verdict::Sent]
+        [Verdict::Sent, Verdict::UpstreamUnreachable, Verdict::Sent]
     );
     let history = format!("{events:?}");
     assert!(!history.contains(SECRET) && !history.contains(BEFORE));
@@ -502,7 +504,7 @@ fn changed_provider_and_stale_connection_cannot_replay_on_a_reloaded_route() {
         events.iter().map(|e| e.verdict).collect::<Vec<_>>(),
         [
             Verdict::Sent,
-            Verdict::Unavailable,
+            Verdict::UpstreamUnreachable,
             Verdict::Document,
             Verdict::Sent
         ]

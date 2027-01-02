@@ -47,7 +47,7 @@ echo.
 echo 3/6  Local gateway, identity, recipe, forwarding and rejection
 "%tool%" "gateway::" --test-threads=4 --skip "::steering::" --skip "%direct%" --quiet > "%log%" 2>&1
 if errorlevel 1 goto diagnostic
-"%SystemRoot%\System32\findstr.exe" /L /C:"test result: ok. 231 passed; 0 failed; 4 ignored" "%log%"
+"%SystemRoot%\System32\findstr.exe" /L /C:"test result: ok. 248 passed; 0 failed; 4 ignored; 0 measured; 4 filtered out;" "%log%"
 if errorlevel 1 goto diagnostic
 echo      Includes old replies after a failure and a gateway child process exit.
 echo      Includes first-hop batch refusals, chunks and recipient checks.
@@ -55,6 +55,7 @@ echo      Includes draft snapshots, unverified increments and policy loss.
 echo      Includes cancellation, caller loss and stale denial evidence.
 echo      Includes separate model and storage entries, and withdrawal before TLS replies.
 echo      Includes idle checks, application changes and late replies across evidence periods.
+echo      Includes per-route configuration faults and zero-byte upstream failures.
 echo      Includes simulated login changes during upload and streamed replies.
 echo      Includes private unread receipts, caller checks during capture and worker loss.
 echo      Desktop windows and real account switching are outside this script.

@@ -152,7 +152,13 @@ fn measured_delivery(mode: SubmissionCount) -> io::Result<(usize, usize)> {
                 final_record.extend_from_slice(&[23, 3, 3, 0, 16, 0]);
             }
             sender.sock.write_all(&final_record).unwrap();
-            if mode != SubmissionCount::OpenAfterClose {
+            // The extra-byte control must be rejected by the receiver's
+            // peek, without needing a FIN. Its deliberate close with unread
+            // data can reset the Windows sender before shutdown(Write).
+            if !matches!(
+                mode,
+                SubmissionCount::OpenAfterClose | SubmissionCount::BytesAfterClose
+            ) {
                 sender.sock.shutdown(std::net::Shutdown::Write).unwrap();
             }
         }

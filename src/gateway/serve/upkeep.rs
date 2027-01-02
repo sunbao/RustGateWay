@@ -2,18 +2,32 @@
 //! an edit, switch providers, select a session or confer a receiver identity.
 use super::{Binding, Coverage, Duration, Instant, Ordering, Session, io};
 use crate::gateway::{
-    coverage::{self, Invalidation},
-    recipe::Change,
+    coverage::{self, AccessFault, Invalidation},
+    recipe::{Change, ReconcileError},
 };
 use std::sync::{MutexGuard, TryLockError};
 
 // A reconciliation interval is not a bound on how long direct access is safe.
 // Enforcing egress during drift is a separate, still unverified system task.
 const CHECK_AGAIN: Duration = Duration::from_secs(5);
+const RETRY_LIMIT: u8 = 6;
+
+// Both readers and writers must fail closed on the same trust failures.
+fn classify(error: ReconcileError) -> Result<AccessFault, Invalidation> {
+    match error {
+        ReconcileError::Configuration => Ok(AccessFault::Configuration),
+        ReconcileError::Receipt => Ok(AccessFault::Receipt),
+        ReconcileError::Retry(_) => Ok(AccessFault::Temporary),
+        ReconcileError::WriterBusy => Err(Invalidation::WriterConflict),
+        ReconcileError::State(_) => Err(Invalidation::InvalidStateDirectory),
+        ReconcileError::Guard(_) => Err(Invalidation::GatewayStopped),
+    }
+}
 
 pub(super) struct Maintenance {
     next: Instant,
     installed: bool,
+    retries: u8,
 }
 
 impl Maintenance {
@@ -21,6 +35,7 @@ impl Maintenance {
         Self {
             next: now,
             installed: false,
+            retries: 0,
         }
     }
 
@@ -32,7 +47,7 @@ impl Maintenance {
         report: &mut dyn FnMut(&str),
     ) -> io::Result<()> {
         if !session.active() {
-            session.retire();
+            session.retire_as(Invalidation::GatewayStopped);
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         if !session.changed.load(Ordering::Acquire) {
@@ -49,7 +64,7 @@ impl Maintenance {
         }
         binding()
             .and_then(|binding| self.update(now, session, binding, report))
-            .inspect_err(|_| session.retire())
+            .inspect_err(|_| session.retire_as(Invalidation::GatewayStopped))
     }
 
     fn update(
@@ -60,34 +75,58 @@ impl Maintenance {
         report: &mut dyn FnMut(&str),
     ) -> io::Result<()> {
         if now >= self.next {
+            self.next = now + CHECK_AGAIN;
             let still_current = || session.sources_current(binding);
             if !still_current() {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
-            let change = binding
-                .reconcile_if(&session.receiver.certificate, still_current)
-                .map_err(|_| io::ErrorKind::PermissionDenied)?;
+            let result = binding.maintain(&session.receiver.certificate, still_current);
+            // Never let a file error hide an authorization loss during I/O.
             if !still_current() {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
-            // Losing both the application file and its journal can look like
-            // an initial install. It still ends the previous proof period.
-            if change == Change::Repaired || (self.installed && change == Change::Installed) {
-                session
-                    .coverage
-                    .lock()
-                    .map_err(|_| io::ErrorKind::Other)?
-                    .invalidate(Invalidation::ConfigurationDrift);
+            let mut fault = match result {
+                Ok(_) => None,
+                Err(error) => match classify(error) {
+                    Ok(local) => Some(local),
+                    Err(reason) => {
+                        session.retire_as(reason);
+                        return Err(io::ErrorKind::PermissionDenied.into());
+                    }
+                },
+            };
+            if fault == Some(AccessFault::Temporary) {
+                self.retries = self.retries.saturating_add(1);
+                if self.retries >= RETRY_LIMIT {
+                    fault = Some(AccessFault::Persistent);
+                }
+            } else {
+                self.retries = 0;
+            }
+            let mut row = session.coverage.lock().map_err(|_| io::ErrorKind::Other)?;
+            if row.set_access_fault(fault) {
                 session.changed.store(true, Ordering::Release);
             }
-            self.installed = true;
-            if change != Change::Unchanged {
-                report(change.disclosure());
+            if let Ok(change) = result {
+                // Losing both files can look like an initial install.
+                if change == Change::Repaired || (self.installed && change == Change::Installed) {
+                    row.invalidate(Invalidation::ConfigurationDrift);
+                    session.changed.store(true, Ordering::Release);
+                }
+                self.installed = true;
+                drop(row);
+                if change != Change::Unchanged {
+                    report(change.disclosure());
+                }
             }
-            self.next = now + CHECK_AGAIN;
         }
         if session.changed.load(Ordering::Acquire) {
-            let row = session.refresh_evidence(binding)?;
+            let (row, _) = session.with_evidence(
+                binding,
+                Invalidation::GatewayStopped,
+                || false,
+                |_, _| {},
+            )?;
             if !session.active() {
                 // The dispatcher publishes the terminal status on exit.
                 return Err(io::ErrorKind::PermissionDenied.into());
@@ -114,15 +153,29 @@ impl Session {
     pub(super) fn with_evidence(
         &self,
         binding: &Binding<'_>,
+        inactive: Invalidation,
         owns: impl Fn() -> bool,
         record: impl FnOnce(&mut Coverage, bool),
     ) -> io::Result<(MutexGuard<'_, Coverage>, bool)> {
         let mut drift = false;
+        let mut fault = None;
+        let mut terminal = None;
         let (mut row, owned) = loop {
             let authorized = self.active() && self.verified_grant(binding);
             // A restoration during lock contention cannot erase an observed
             // gap. Repeat the live checks, retaining only the negative result.
-            drift |= authorized && !binding.published_configuration_matches();
+            if authorized {
+                match binding.check_publication() {
+                    Ok(matches) => drift |= !matches,
+                    Err(error) => match classify(error) {
+                        Ok(local) => fault = Some(local),
+                        Err(reason) => {
+                            terminal = Some(reason);
+                            self.snapshot.revoke();
+                        }
+                    },
+                }
+            }
             if !authorized || !self.snapshot.current() || !self.active() {
                 self.snapshot.revoke();
             }
@@ -145,7 +198,12 @@ impl Session {
         record(&mut row, owned);
         let issue = if !self.active() {
             self.snapshot.revoke();
-            Some(Invalidation::Unavailable)
+            Some(terminal.unwrap_or(inactive))
+        } else if let Some(fault) = fault {
+            if row.observe_access_fault(fault) {
+                self.changed.store(true, Ordering::Release);
+            }
+            None
         } else if drift {
             Some(Invalidation::ConfigurationDrift)
         } else {
@@ -165,7 +223,7 @@ impl Session {
         &self,
         binding: &Binding<'_>,
     ) -> io::Result<MutexGuard<'_, Coverage>> {
-        self.with_evidence(binding, || false, |_, _| {})
+        self.with_evidence(binding, Invalidation::Unavailable, || false, |_, _| {})
             .map(|(row, _)| row)
     }
 

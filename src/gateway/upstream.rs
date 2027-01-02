@@ -39,6 +39,68 @@ fn usable_destination(ip: IpAddr) -> bool {
     !ip.is_loopback() && !ip.is_unspecified() && !ip.is_multicast()
 }
 
+// Carry only the origin of a pre-write failure. A raw I/O error alone cannot
+// distinguish provider failure from local validation or revoked permission.
+#[derive(Debug)]
+struct Unreachable;
+
+impl std::fmt::Display for Unreachable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("upstream unreachable")
+    }
+}
+impl std::error::Error for Unreachable {}
+
+pub(super) fn unreachable(error: &io::Error) -> bool {
+    error.get_ref().is_some_and(|e| e.is::<Unreachable>())
+}
+
+fn before_delivery(kind: io::ErrorKind) -> io::Error {
+    io::Error::new(kind, Unreachable)
+}
+
+fn connection_failure(error: io::Error) -> io::Error {
+    use io::ErrorKind::*;
+    use rustls::Error as Tls;
+    let disconnected = matches!(
+        error.kind(),
+        ConnectionRefused
+            | NetworkUnreachable
+            | HostUnreachable
+            | ConnectionAborted
+            | ConnectionReset
+            | NotConnected
+            | BrokenPipe
+            | UnexpectedEof
+            | TimedOut
+            | WouldBlock
+    );
+    // Local clock, entropy and configuration errors also come from rustls.
+    // Classify only identifiable peer or negotiation failures here.
+    let peer_failure = matches!(
+        error
+            .get_ref()
+            .and_then(|cause| cause.downcast_ref::<Tls>()),
+        Some(
+            Tls::InvalidCertificate(_)
+                | Tls::NoCertificatesPresented
+                | Tls::PeerIncompatible(_)
+                | Tls::PeerMisbehaved(_)
+                | Tls::AlertReceived(_)
+                | Tls::InvalidMessage(_)
+                | Tls::InappropriateMessage { .. }
+                | Tls::InappropriateHandshakeMessage { .. }
+                | Tls::PeerSentOversizedRecord
+                | Tls::NoApplicationProtocol
+        )
+    );
+    if disconnected || peer_failure {
+        before_delivery(error.kind())
+    } else {
+        error
+    }
+}
+
 // The OS resolver can block past a request deadline. Workers only hold the
 // configured host and port. A late result cannot open a connection or replay
 // a request, and stalled lookups cannot accumulate unbounded threads.
@@ -59,8 +121,18 @@ fn resolve(name: impl ToSocketAddrs + Send + 'static, timeout: Duration) -> io::
     let (tx, rx) = mpsc::sync_channel(1);
     std::thread::Builder::new().spawn(move || {
         let _slot = slot;
-        let result = name.to_socket_addrs().and_then(|mut addresses| {
-            let first = addresses.next().ok_or(io::ErrorKind::AddrNotAvailable)?;
+        let lookup = name.to_socket_addrs().map_err(|e| match e.kind() {
+            io::ErrorKind::PermissionDenied
+            | io::ErrorKind::InvalidInput
+            | io::ErrorKind::Unsupported
+            | io::ErrorKind::ResourceBusy
+            | io::ErrorKind::OutOfMemory => e,
+            kind => before_delivery(kind),
+        });
+        let result = lookup.and_then(|mut addresses| {
+            let first = addresses
+                .next()
+                .ok_or_else(|| before_delivery(io::ErrorKind::AddrNotAvailable))?;
             if !usable_destination(first.ip())
                 || addresses.any(|addr| !usable_destination(addr.ip()))
             {
@@ -71,8 +143,8 @@ fn resolve(name: impl ToSocketAddrs + Send + 'static, timeout: Duration) -> io::
         let _ = tx.send(result);
     })?;
     rx.recv_timeout(timeout).map_err(|e| match e {
-        RecvTimeoutError::Timeout => io::ErrorKind::TimedOut,
-        RecvTimeoutError::Disconnected => io::ErrorKind::AddrNotAvailable,
+        RecvTimeoutError::Timeout => before_delivery(io::ErrorKind::TimedOut),
+        RecvTimeoutError::Disconnected => io::ErrorKind::AddrNotAvailable.into(),
     })?
 }
 
@@ -87,6 +159,10 @@ pub(crate) struct Upstream {
     config: Arc<ClientConfig>,
     #[cfg(test)]
     synthetic: bool,
+    #[cfg(test)]
+    pub(super) fail_lookup: bool,
+    #[cfg(test)]
+    pub(super) dial_failure: Option<mpsc::Sender<io::ErrorKind>>,
     #[cfg(test)]
     pub(super) first_part: Option<IoProbe>,
     #[cfg(test)]
@@ -132,6 +208,10 @@ impl Upstream {
             #[cfg(test)]
             synthetic: false,
             #[cfg(test)]
+            fail_lookup: false,
+            #[cfg(test)]
+            dial_failure: None,
+            #[cfg(test)]
             first_part: None,
             #[cfg(test)]
             next_read: None,
@@ -154,6 +234,16 @@ impl Upstream {
     fn address(&self) -> io::Result<SocketAddr> {
         #[cfg(test)]
         if self.synthetic {
+            if self.fail_lookup {
+                struct Missing;
+                impl ToSocketAddrs for Missing {
+                    type Iter = std::iter::Empty<SocketAddr>;
+                    fn to_socket_addrs(&self) -> io::Result<Self::Iter> {
+                        Err(io::Error::other("synthetic lookup failure"))
+                    }
+                }
+                return resolve(Missing, CONNECT);
+            }
             return Ok(([127, 0, 0, 1], self.port).into());
         }
         resolve((self.host.clone(), self.port), CONNECT)
@@ -238,13 +328,10 @@ impl Upstream {
         let deadline = Instant::now() + TOTAL;
         let check = RefCell::new(check);
         let permit = || -> io::Result<Duration> {
-            check.borrow_mut()().map_err(|e| match e.kind() {
-                // Read::read_exact and write_all may retry Interrupted.
-                io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock => {
-                    io::ErrorKind::PermissionDenied
-                }
-                kind => kind,
-            })?;
+            // The callback authorizes this operation. A timed-out local
+            // check is a denial, never a provider timeout. Interrupted must
+            // not make read_exact or write_all retry a denied operation.
+            check.borrow_mut()().map_err(|_| io::ErrorKind::PermissionDenied)?;
             remaining(deadline)
         };
         let result = (|| {
@@ -254,14 +341,19 @@ impl Upstream {
                 ServerName::try_from(self.host.clone()).map_err(|_| io::ErrorKind::InvalidInput)?;
             let mut tls = ClientConnection::new(self.config.clone(), name)
                 .map_err(|_| io::ErrorKind::InvalidInput)?;
-            let socket = TcpStream::connect_timeout(&peer, permit()?.min(CONNECT))?;
+            let socket = TcpStream::connect_timeout(&peer, permit()?.min(CONNECT));
+            #[cfg(test)]
+            if let (Err(err), Some(probe)) = (&socket, &self.dial_failure) {
+                probe.send(err.kind()).unwrap();
+            }
+            let socket = socket.map_err(connection_failure)?;
             let mut wire = Wire::new(&socket, &permit, deadline);
-            tls.complete_io(&mut wire)?;
+            tls.complete_io(&mut wire).map_err(connection_failure)?;
             if tls.is_handshaking()
                 || tls.wants_write()
                 || tls.alpn_protocol().is_some_and(|p| p != b"http/1.1")
             {
-                return Err(io::ErrorKind::InvalidData.into());
+                return Err(before_delivery(io::ErrorKind::InvalidData));
             }
             // Transfer ownership to the write phase. No request or credential
             // buffer survives into response processing, including long SSEs.
@@ -289,6 +381,8 @@ impl Upstream {
         result.map_err(|e| {
             if sent.get() {
                 io::Error::new(e.kind(), PartialDelivery)
+            } else if unreachable(&e) {
+                e
             } else {
                 e.kind().into()
             }

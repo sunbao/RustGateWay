@@ -349,9 +349,13 @@ impl Session {
     }
 
     fn retire(&self) {
+        self.retire_as(Invalidation::Unavailable);
+    }
+
+    fn retire_as(&self, cause: Invalidation) {
         self.snapshot.revoke();
         if let Ok(mut row) = self.coverage.lock() {
-            row.invalidate(Invalidation::Unavailable);
+            row.invalidate(cause);
             self.changed.store(true, Ordering::Release);
         }
     }
@@ -599,11 +603,27 @@ impl Session {
                 if upstream::may_have_sent(&error) {
                     Finding::new(Verdict::UpstreamError, Location::Request)
                 } else {
-                    // A transport failure before the first application byte
-                    // differs from revocation by the local authorization guard.
-                    stopped.unwrap_or_else(|| {
-                        outage = Outage::Provider;
-                        UNAVAILABLE
+                    let unreachable = upstream::unreachable(&error);
+                    if unreachable && protocol == Protocol::Responses {
+                        // Route evidence is independent of the caller's right
+                        // to receive a reply. Retire it before publishing 502,
+                        // even if the caller exits during the final checks.
+                        let Ok(mut row) = self.coverage.lock() else {
+                            self.snapshot.revoke();
+                            return UNAVAILABLE;
+                        };
+                        row.invalidate(Invalidation::UpstreamUnavailable);
+                        self.changed.store(true, Ordering::Release);
+                    }
+                    // A provider failure can overlap a local cancellation,
+                    // policy replacement or loss of the caller. Local checks
+                    // are authoritative even when lookup itself never returned.
+                    stopped.unwrap_or_else(|| match current() {
+                        Err(reason) => reason,
+                        Ok(()) if unreachable => {
+                            Finding::new(Verdict::UpstreamUnreachable, Location::Request)
+                        }
+                        Ok(()) => UNAVAILABLE,
                     })
                 }
             })
@@ -646,6 +666,7 @@ impl Session {
             let written = http::reject_for(&mut tls, finding, operation).and_then(|()| tls.flush());
             #[cfg(all(test, windows))]
             if (rejection.is_some()
+                || finding.verdict == Verdict::UpstreamUnreachable
                 || (finding.verdict == Verdict::Unavailable && matches!(outage, Outage::Review)))
                 && written.is_ok()
             {
@@ -660,6 +681,7 @@ impl Session {
         let owned = self
             .with_evidence(
                 &binding,
+                Invalidation::Unavailable,
                 || observed.is_some() && owns(),
                 |row, owned| {
                     if observed != Some(Protocol::Responses) || !admitted {
