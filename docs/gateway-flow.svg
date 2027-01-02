@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="300" viewBox="0 0 1000 300" role="img" aria-labelledby="title desc">
+  <title id="title">RustGateway 本机隔离实验</title>
+  <desc id="desc">仅展示已交给网关的请求。合成大模型请求在本机接受完整审查与身份核验，通过后转发到回环接收端。风险或检查未完成时停止发送。</desc>
+  <rect width="1000" height="300" rx="16" fill="#102936"/>
+  <g font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+    <g fill="#c9dfe7" font-size="17">
+      <text x="34" y="38" font-weight="600">本机隔离实验</text>
+      <text x="964" y="38" text-anchor="end">仅展示交给网关的请求</text>
+    </g>
+    <path d="M34 55H966" stroke="#315263"/>
+    <g fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M266 174H336m-10-7 10 7-10 7" stroke="#a4c2cf"/>
+      <path d="M588 174H626Q642 174 642 158V134Q642 118 658 118H697m-10-7 10 7-10 7" stroke="#60d6bd"/>
+      <path d="M626 174Q642 174 642 190V214Q642 230 658 230H697m-10-7 10 7-10 7" stroke="#ffc28c"/>
+    </g>
+    <rect x="34" y="112" width="232" height="124" rx="12" fill="#1c3a4b" stroke="#507589"/>
+    <rect x="346" y="93" width="242" height="162" rx="12" fill="#e8f8f4"/>
+    <rect x="707" y="74" width="259" height="88" rx="12" fill="#103e40" stroke="#39bba6"/>
+    <rect x="707" y="186" width="259" height="88" rx="12" fill="#3b3030" stroke="#dca174"/>
+    <g text-anchor="middle">
+      <text x="150" y="164" fill="#fafcfd" font-size="25" font-weight="700">大模型请求</text>
+      <text x="150" y="202" fill="#c9dfe7" font-size="18">提示词、上下文、附件</text>
+      <path d="M467 110l16 6v11q0 12-16 20-16-8-16-20v-11Z" stroke="#0c7169" stroke-width="3" fill="none" stroke-linejoin="round"/>
+      <path d="m460 128 5 5 9-11" stroke="#0c7169" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="467" y="183" fill="#10383b" font-size="27" font-weight="700">本机网关</text>
+      <text x="467" y="222" fill="#185852" font-size="19">完整审查与身份核验</text>
+      <text x="837" y="113" fill="#91f2db" font-size="24" font-weight="700">通过后转发</text>
+      <text x="837" y="143" fill="#d4f3ed" font-size="18">本机回环接收端</text>
+      <text x="837" y="225" fill="#ffd2a6" font-size="24" font-weight="700">停止发送</text>
+      <text x="837" y="255" fill="#f3ddd6" font-size="18">命中风险或检查未完成</text>
+    </g>
+  </g>
+</svg>

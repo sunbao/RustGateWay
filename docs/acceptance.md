@@ -1,6 +1,8 @@
 # RustGateway 个人版 0.1.0 验收记录
 
-2027-01-01 更新。按测试入口和时间分开记录。[验收方法](validation.md) · [源码说明](../README.md)
+本页保留 2027-01-01 的[首批源码](https://github.com/sunbao/RustGateWay/tree/d903d378a7e39c86563595a266c4bced0009408e)实测。开源首页合入时的文件校验见验收方法。
+
+[验收方法](validation.md) · [源码说明](../README.md)
 
 ## 第一阶段客户端隔离联调（2027-01-01）
 

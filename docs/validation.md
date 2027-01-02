@@ -6,11 +6,13 @@
 
 ## 核对输入
 
-PowerShell 中先核对 126 项清单。源码包以 Git 中的原始字节计数，换行转换也会改变校验值。
+在干净检出中用 PowerShell 核对[开源首页合入时的 126 项输入](evidence/gateway-open-source.sha256)。源码以 Git 中的原始字节计数，换行转换也会改变校验值。清单用于比对实验输入，不能认证发布者。
+
+[原始复验清单](evidence/gateway-recovery-source.sha256)对应[首批源码](https://github.com/sunbao/RustGateWay/tree/d903d378a7e39c86563595a266c4bced0009408e)。两份清单中，只有 `Cargo.toml` 和 `crates/gateway-peer/Cargo.toml` 新增了许可证与仓库地址，其他 124 项相同。历史测量记录采用原始清单。
 
 ```powershell
-$manifest = "docs/evidence/gateway-recovery-source.sha256"
-if ((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash -ne "10686B00BDE7A89B35B0271B5F899AAADFD7CAD7E281818A2B2C9C32E6ED8A76") { throw "manifest changed" }
+$manifest = "docs/evidence/gateway-open-source.sha256"
+if ((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash -ne "0799A0EF3BB787A593D5AF39CB54341A2810927AA45A14FC2C5E473827D733CF") { throw "manifest changed" }
 $rows = @(Get-Content -LiteralPath $manifest)
 if ($rows.Count -ne 126) { throw "incomplete manifest" }
 foreach ($row in $rows) {
@@ -84,4 +86,4 @@ Get-Content -LiteralPath packaging/windows/Check-Gateway.cmd | Set-Content -Lite
 "exit=$LASTEXITCODE"
 ```
 
-[当前脚本实测](evidence/gateway-recovery-checks.txt)的首组为 187 项通过、4 项跳过，另行执行混合 OCR 和合成语料。退出码 2 表示三组反例均已重现，包括共享连接 12 次、另一连接自动上下文 6 次、附件直传存储首跳 171 应用字节（含正文 27 字节，模型端为零）。头部字节数可能因临时端口长度而变化。此分支不包含旧版离线包。退出码 1 表示缺件、测量失败或结果与本轮不一致，两者都不能作为设备保护通过的证明。检查脚本仅加载相邻的 OCR 目录。固定哈希的引擎或模型缺失时，即使本机其他目录有完整副本也不能判通过。
+[首批源码的脚本实测](evidence/gateway-recovery-checks.txt)的首组为 187 项通过、4 项跳过，另行执行混合 OCR 和合成语料。退出码 2 表示三组反例均已重现，包括共享连接 12 次、另一连接自动上下文 6 次、附件直传存储首跳 171 应用字节（含正文 27 字节，模型端为零）。头部字节数可能因临时端口长度而变化。此分支不包含旧版离线包。退出码 1 表示缺件、测量失败或结果与本轮不一致，两者都不能作为设备保护通过的证明。检查脚本仅加载相邻的 OCR 目录。固定哈希的引擎或模型缺失时，即使本机其他目录有完整副本也不能判通过。
