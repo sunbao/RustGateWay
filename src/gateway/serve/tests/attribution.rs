@@ -3,10 +3,12 @@
 use super::*;
 use crate::gateway::coverage::{Access, Function, Proof, Protection, render_html, render_text};
 
+mod deadline;
+
 fn dedicated(function: Function) -> Lab {
     Lab::with_proof(
         TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(),
-        ReceiverProof::Attributed(function),
+        ReceiverProof::FullInput(function),
     )
 }
 
@@ -143,6 +145,7 @@ fn one_exhausted_review_budget_does_not_freeze_later_observations() {
             lab.endpoint.session.handle_with_budget::<SyntheticCaller>(
                 socket,
                 &|event| lab.events.lock().unwrap().push(event),
+                Instant::now() + INPUT_LIMIT,
                 Duration::ZERO,
             )
         });
@@ -184,7 +187,7 @@ fn a_changed_function_grant_cannot_reuse_a_live_listener_or_record_a_request() {
     let Admission::Isolated { proof, .. } = &mut session.admission else {
         unreachable!()
     };
-    *proof = ReceiverProof::Attributed(Function::ToolResult);
+    *proof = ReceiverProof::FullInput(Function::ToolResult);
     thread::scope(|scope| {
         let worker = scope.spawn(|| lab.operate::<SyntheticCaller>());
         let client = connect(lab.addr(), &lab.endpoint.session.receiver);

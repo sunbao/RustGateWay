@@ -4,15 +4,19 @@ use super::*;
 use std::io::BufRead;
 use std::process::{Command, Stdio};
 
+mod admission;
+pub(super) use admission::{Trace, pinned_exchange, refuses_hello, stopped_before_data};
 mod evidence;
+mod partial;
 mod restart;
+mod stream;
 use evidence::Evidence;
 
 const OK: &[u8] =
     b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}";
 const CHILD: &str = "RUSTGATEWAY_TEST_REPLACED_LISTENER";
 
-fn pinned_client(pin: &CertificateDer<'static>, name: &'static str) -> ClientConnection {
+pub(super) fn pinned_client(pin: &CertificateDer<'static>, name: &'static str) -> ClientConnection {
     let mut roots = RootCertStore::empty();
     roots.add(pin.clone()).unwrap();
     let mut config = ClientConfig::builder_with_provider(upstream::provider())
@@ -47,7 +51,7 @@ fn empty(listener: &TcpListener) {
     listener.set_nonblocking(false).unwrap();
 }
 
-fn accept_bounded(listener: &TcpListener) -> TcpStream {
+pub(super) fn accept_bounded(listener: &TcpListener) -> TcpStream {
     listener.set_nonblocking(true).unwrap();
     let end = Instant::now() + LIMIT;
     let socket = loop {
@@ -148,7 +152,13 @@ fn measured_delivery(mode: SubmissionCount) -> io::Result<(usize, usize)> {
                 final_record.extend_from_slice(&[23, 3, 3, 0, 16, 0]);
             }
             sender.sock.write_all(&final_record).unwrap();
-            if mode != SubmissionCount::OpenAfterClose {
+            // The extra-byte control must be rejected by the receiver's
+            // peek, without needing a FIN. Its deliberate close with unread
+            // data can reset the Windows sender before shutdown(Write).
+            if !matches!(
+                mode,
+                SubmissionCount::OpenAfterClose | SubmissionCount::BytesAfterClose
+            ) {
                 sender.sock.shutdown(std::net::Shutdown::Write).unwrap();
             }
         }
@@ -271,9 +281,19 @@ pub(super) fn wrong_recipient(
     pin: &CertificateDer<'static>,
     frame: impl AsRef<[u8]>,
 ) {
+    expect_certificate_refusal(listener, recipient, || {
+        submit(listener.local_addr().unwrap(), pin, frame)
+    });
+}
+
+pub(super) fn expect_certificate_refusal<T>(
+    listener: &TcpListener,
+    recipient: &Receiver,
+    attempt: impl FnOnce() -> io::Result<T>,
+) {
     thread::scope(|s| {
         let observed = s.spawn(|| evidence::local(listener, recipient));
-        let expected = submit(listener.local_addr().unwrap(), pin, frame)
+        let expected = attempt()
             .err()
             .as_ref()
             .and_then(evidence::certificate_alert)
@@ -524,13 +544,229 @@ fn expired_target_does_not_accept_a_second_turn_over_old_or_new_connections() {
     );
     assert_eq!(lab.events.lock().unwrap().len(), 1);
     lab.no_connection();
-    assert!(lab.call(&next).starts_with("HTTP/1.1 503 "));
+    stopped_before_data::<SyntheticCaller>(&lab, &lab.endpoint.session.receiver.certificate, &next);
     lab.no_connection();
     let events = lab.events.lock().unwrap();
     assert_eq!(
         events.iter().map(|e| e.verdict).collect::<Vec<_>>(),
-        [Verdict::Sent, Verdict::Unavailable]
+        [Verdict::Sent]
     );
+}
+
+#[test]
+fn caller_changes_after_client_hello_stop_delivery_without_a_disconnect_or_replay() {
+    use std::sync::atomic::AtomicUsize;
+
+    // This caller and its synthetic login generations are private to this test.
+    // The client socket, gateway certificate, provider and policy stay live.
+    static LOGIN: AtomicUsize = AtomicUsize::new(0);
+    static RECHECKED: AtomicBool = AtomicBool::new(false);
+    struct BoundCaller(SyntheticCaller, usize);
+    impl Caller for BoundCaller {
+        fn identify(socket: &TcpStream) -> io::Result<Self> {
+            Ok(Self(
+                SyntheticCaller::identify(socket)?,
+                LOGIN.load(Ordering::Acquire),
+            ))
+        }
+
+        fn allows(&self, socket: &TcpStream, image: &Path) -> bool {
+            if !self.0.allows(socket, image) {
+                return false;
+            }
+            if self.1 != LOGIN.load(Ordering::Acquire) {
+                RECHECKED.store(true, Ordering::Release);
+                return false;
+            }
+            true
+        }
+    }
+
+    let mut lab = Lab::new();
+    let (probe, stages) = mpsc::channel();
+    Arc::get_mut(&mut lab.endpoint.session)
+        .unwrap()
+        .review_probe = Some(probe);
+    let reviewed = |accepted| {
+        let (stage, resume) = stages.recv_timeout(LIMIT).unwrap();
+        assert_eq!(stage, ReviewStage::Received);
+        lab.no_connection();
+        resume.send(()).unwrap();
+        let (stage, release) = stages.recv_timeout(LIMIT).unwrap();
+        assert_eq!(stage, ReviewStage::Inspected { accepted });
+        lab.no_connection();
+        release
+    };
+
+    let prior = SAFE.replace("compiler warning", "pending diagnostic");
+    let token = "SyntheticPriorLoginToken";
+    let pending = lab.frame("/v1/responses", &prior).replace(SECRET, token);
+    thread::scope(|s| {
+        let client = s.spawn(|| lab.call_as::<BoundCaller>(&pending));
+        let release = reviewed(true);
+        let upstream = s.spawn(|| {
+            evidence::provider(&lab, || {
+                // The provider has checked ClientHello, SNI and ALPN, but
+                // has not yet sent its handshake flight to the gateway.
+                assert!(!RECHECKED.load(Ordering::Acquire));
+                LOGIN.fetch_add(1, Ordering::AcqRel);
+                Ok(())
+            })
+        });
+        release.send(()).unwrap();
+        assert_eq!(
+            upstream.join().unwrap().unwrap(),
+            Evidence::StoppedAfterHello
+        );
+        // The client waits for an authenticated close. Sending even an HTTP
+        // rejection to the now unowned connection would violate isolation.
+        assert!(client.join().unwrap().is_empty());
+    });
+    assert!(RECHECKED.load(Ordering::Acquire));
+    assert!(lab.events.lock().unwrap().is_empty());
+    let coverage = &lab.endpoint.session.coverage;
+    assert!(coverage.lock().unwrap().latest().is_none());
+    empty(&lab.endpoint.listener);
+    lab.no_connection();
+
+    // A new login must perform a fresh review. Neither the old prompt nor
+    // its credential may ride along with the next successful submission.
+    LOGIN.fetch_add(1, Ordering::AcqRel);
+    thread::scope(|s| {
+        let client = s.spawn(|| lab.call_as::<BoundCaller>(&lab.frame("/v1/responses", SAFE)));
+        let release = reviewed(true);
+        let upstream = s.spawn(|| lab.receive_once(OK));
+        release.send(()).unwrap();
+        assert!(client.join().unwrap().starts_with("HTTP/1.1 200 "));
+        let received = upstream.join().unwrap();
+        let (headers, body) = received.split_once("\r\n\r\n").unwrap();
+        assert!(body == SAFE && headers.matches(SECRET).count() == 1);
+        assert!(!received.contains(&prior) && !received.contains(token));
+    });
+    lab.no_connection();
+    assert_eq!(json!(coverage.lock().unwrap().latest())["count"], 1);
+    let risk = SAFE.replace("compiler warning", "13800000001");
+    thread::scope(|s| {
+        let client = s.spawn(|| lab.call_as::<BoundCaller>(&lab.frame("/v1/responses", &risk)));
+        reviewed(false).send(()).unwrap();
+        let response = client.join().unwrap();
+        assert!(response.starts_with("HTTP/1.1 403 ") && !response.contains("13800000001"));
+    });
+    empty(&lab.endpoint.listener);
+    lab.no_connection();
+    assert_eq!(json!(coverage.lock().unwrap().latest())["count"], 2);
+    let events = lab.events.lock().unwrap();
+    assert_eq!(
+        events.iter().map(|e| e.verdict).collect::<Vec<_>>(),
+        [Verdict::Sent, Verdict::Privacy]
+    );
+}
+
+// These fixtures send one small request in a single application write. A
+// receiver can finish reading it before the gateway has permission to read a
+// reply. Synchronize on the chosen boundary instead of racing a closed socket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DeliveryPoint {
+    RequestWritten,
+    ReplyReadAuthorized,
+}
+
+pub(super) fn pause_delivery(
+    lab: &mut Lab,
+    point: DeliveryPoint,
+) -> mpsc::Receiver<(usize, mpsc::Sender<()>)> {
+    let session = Arc::get_mut(&mut lab.endpoint.session).unwrap();
+    let transport = &mut Arc::get_mut(&mut session.route.target).unwrap().transport;
+    let (probe, paused) = mpsc::channel();
+    match point {
+        DeliveryPoint::RequestWritten => transport.first_part = Some(probe),
+        DeliveryPoint::ReplyReadAuthorized => transport.next_read = Some(probe),
+    }
+    paused
+}
+
+#[test]
+fn caller_loss_after_confirmed_delivery_withholds_the_reply_and_never_replays() {
+    static NEXT_LOGIN: AtomicBool = AtomicBool::new(false);
+    static LOST_OWNER: AtomicBool = AtomicBool::new(false);
+    struct LoginCaller(SyntheticCaller, bool);
+    impl Caller for LoginCaller {
+        fn identify(socket: &TcpStream) -> io::Result<Self> {
+            Ok(Self(
+                SyntheticCaller::identify(socket)?,
+                NEXT_LOGIN.load(Ordering::Acquire),
+            ))
+        }
+        fn allows(&self, socket: &TcpStream, image: &Path) -> bool {
+            if !self.0.allows(socket, image) {
+                return false;
+            }
+            if self.1 != NEXT_LOGIN.load(Ordering::Acquire) {
+                LOST_OWNER.store(true, Ordering::Release);
+                return false;
+            }
+            true
+        }
+    }
+
+    let mut lab = Lab::new();
+    let gate = pause_delivery(&mut lab, DeliveryPoint::ReplyReadAuthorized);
+    let session = &lab.endpoint.session;
+    let original = SAFE.replace("compiler warning", "prior diagnostic");
+    let token = "SyntheticDeliveredToken";
+    let request = lab.frame("/v1/responses", &original).replace(SECRET, token);
+    let payload = r#"{"result":"prior login only"}"#;
+    let reply = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{payload}",
+        payload.len()
+    );
+    thread::scope(|s| {
+        let client = s.spawn(|| lab.call_as::<LoginCaller>(&request));
+        let socket = accept_bounded(&lab.receiver);
+        // The receiver has read exactly Content-Length before this callback.
+        // Change only ownership, leaving the caller connected for the reply.
+        let (received, bytes) =
+            Lab::receive_before_reply(&lab.identity, socket, reply.as_bytes(), LIMIT, || {
+                let (_, resume) = gate.recv_timeout(LIMIT).unwrap();
+                drop(gate);
+                assert!(session.snapshot.current() && session.route.target.current());
+                assert!(session.admission.current() && !client.is_finished());
+                assert!(lab.events.lock().unwrap().is_empty());
+                assert!(!NEXT_LOGIN.swap(true, Ordering::AcqRel));
+                resume.send(()).unwrap();
+            })
+            .unwrap();
+        let (headers, body) = received.split_once("\r\n\r\n").unwrap();
+        assert!(body == original && headers.matches(token).count() == 1);
+        assert_eq!(bytes, received.len());
+        assert!(bytes > 0, "missing proof of prior delivery");
+        assert!(client.join().unwrap().is_empty());
+    });
+    assert!(LOST_OWNER.load(Ordering::Acquire));
+    assert!(session.snapshot.current() && session.route.target.current());
+    assert!(session.admission.current());
+    assert!(lab.events.lock().unwrap().is_empty());
+    assert!(session.coverage.lock().unwrap().latest().is_none());
+    empty(&lab.endpoint.listener);
+    lab.no_connection();
+
+    // The new login receives only its own response to a fresh request.
+    thread::scope(|s| {
+        let provider = s.spawn(|| lab.receive_once(OK));
+        let response = lab.call_as::<LoginCaller>(&lab.frame("/v1/responses", SAFE));
+        assert!(response.starts_with("HTTP/1.1 200 ") && response.ends_with("\r\n\r\n{}"));
+        assert!(!response.contains(payload));
+        let received = provider.join().unwrap();
+        let (headers, body) = received.split_once("\r\n\r\n").unwrap();
+        assert!(body == SAFE && headers.matches(SECRET).count() == 1);
+        assert!(!received.contains(token));
+    });
+    empty(&lab.endpoint.listener);
+    lab.no_connection();
+    let events = lab.events.lock().unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].verdict, Verdict::Sent);
+    assert_eq!(json!(session.coverage.lock().unwrap().latest())["count"], 1);
 }
 
 #[test]
@@ -560,11 +796,15 @@ fn replacing_trust_inputs_at_upstream_client_hello_stops_all_application_bytes()
             assert_eq!(row.status().issue, Some(Invalidation::Unavailable));
         }
         fs::write(path, original).unwrap();
-        assert!(lab.call(&frame).starts_with("HTTP/1.1 503 "));
+        stopped_before_data::<SyntheticCaller>(
+            &lab,
+            &lab.endpoint.session.receiver.certificate,
+            &frame,
+        );
         assert!(lab.endpoint.session.snapshot.revoked());
         lab.no_connection();
         let events = lab.events.lock().unwrap();
-        assert_eq!(events.len(), 2);
+        assert_eq!(events.len(), 1);
         assert!(events.iter().all(|e| e.verdict == Verdict::Unavailable));
     }
 }

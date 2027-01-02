@@ -15,6 +15,8 @@ RustGateway 是用 Rust 编写的本机大模型请求审查网关。它检查�
 
 在 Windows x64 上安装 Rust 工具链及匹配的链接器。实测使用 Rust 1.101.0。下面的命令只显示功能清单，无需模型账号、OCR 资源或修改系统设置。首次构建需下载 `Cargo.lock` 固定的依赖，已有缓存时可加 `--offline`。
 
+以下命令检出 `main`。复核尚未合入的改动时，请在待审提交的干净检出目录直接运行 `cargo` 命令。
+
 ```powershell
 git clone --single-branch --branch main --no-tags https://github.com/sunbao/RustGateWay.git
 cd RustGateWay
@@ -42,7 +44,7 @@ cargo test --offline --locked -p rustgateway --features gateway-tls --lib -- --t
 
 查找 `protection=FAIL` 和 `PROTECTION_FAILURE`。**三项测试显示 `ok`，表示它们复现了三条未经审查就能送达的路径。**
 
-| 隔离实验 | 首批源码的接收端记录 |
+| 隔离实验 | 本次隔离复验的接收端记录 |
 | --- | --- |
 | 共享加密连接 | 12 次未审模型输入送达 |
 | 另一条连接的自动上下文 | 项目规则和历史摘要各 3 次未审送达 |
@@ -57,13 +59,13 @@ cargo test --offline --locked
 cargo test --offline --locked --features gateway-tls -- --test-threads=4
 ```
 
-[复验步骤与源码校验](docs/validation.md) · [原始测量记录](docs/evidence/gateway-recovery-checks.txt) · [变更记录](CHANGELOG.md)
+[网关修复与限制](docs/acceptance.md#本机网关复验) · [配置故障与上游送达](docs/evidence/gateway-runtime-checks.md) · [复验步骤与源码校验](docs/validation.md) · [首批测量记录](docs/evidence/gateway-recovery-checks.txt) · [变更记录](CHANGELOG.md)
 
 ## 路线图
 
-- **本机网关** · 补齐首次上传、工具回填和发送前故障的对照。整个客户端退出后，未读提示仍会丢失。并发延迟仍需改善。
+- **本机网关** · 已在专用测试入口验证草稿、附件和发送前失效时的处理。接下来需核实真实应用能否在首次上传前交出完整输入。整个客户端退出后，未读提示仍会丢失。并发延迟仍需改善。
 - **应用接入** · 逐个核实每项模型功能的调用方、首个接收端和真实上游。Windows 目前只有隔离实测，macOS 只有编译检查。
-- **大模型出口** · 目标是让清单内的模型目的地只能经网关访问，解析规则损坏时停止模型请求。共享连接和存储首跳的反例仍未解决，出口实施暂停。
+- **大模型出口** · 目标是让清单内的模型目的地只能经网关访问，解析规则损坏时停止模型请求，禁止直连。共享连接和存储首跳的反例仍未解决，出口实施暂停。
 
 ## 参与项目
 

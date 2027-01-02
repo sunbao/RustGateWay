@@ -78,6 +78,10 @@ impl Target {
     pub(super) fn expire_after(&mut self, duration: Duration) {
         self.deadline = Instant::now() + duration;
     }
+    #[cfg(test)]
+    pub(super) fn observe_expiry(&self) {
+        assert!(!self.current_at(self.deadline, self.expiry));
+    }
     pub(super) fn current(&self) -> bool {
         self.current_at(Instant::now(), SystemTime::now())
     }

@@ -43,6 +43,9 @@ pub(crate) fn reject_for(
     // Conditional scope only. Do not store a batch history or assert that a
     // previous upload exists. Once a write may have started, delivery is unknown.
     let scope = match operation {
+        crate::Operation::Request if f.verdict == crate::Verdict::UpstreamUnreachable => {
+            r#","delivery":"not_sent""#
+        }
         crate::Operation::Request => "",
         crate::Operation::FileUpload if f.verdict == crate::Verdict::UpstreamError => {
             r#","operation":"file_upload","delivery":"unknown","prior_uploads":"may_have_arrived""#
@@ -51,13 +54,27 @@ pub(crate) fn reject_for(
             r#","operation":"file_upload","delivery":"not_sent","prior_uploads":"may_have_arrived""#
         }
     };
-    let body = format!(
-        r#"{{"error":{{"type":"review","code":"{}","location":"{}"{item}{part}{scope}}}}}"#,
-        f.verdict.label(),
-        f.location.label()
-    );
+    let (reason, body) = if f.verdict == crate::Verdict::UpstreamUnreachable {
+        (
+            "Bad Gateway",
+            format!(
+                r#"{{"error":{{"type":"upstream","code":"{}","message":"{}","location":"request"{scope}}}}}"#,
+                f.verdict.label(),
+                crate::Verdict::UPSTREAM_UNREACHABLE_MESSAGE
+            ),
+        )
+    } else {
+        (
+            "Review stopped",
+            format!(
+                r#"{{"error":{{"type":"review","code":"{}","location":"{}"{item}{part}{scope}}}}}"#,
+                f.verdict.label(),
+                f.location.label()
+            ),
+        )
+    };
     let reply = format!(
-        "HTTP/1.1 {code} Review stopped\r\nCache-Control: no-store\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {code} {reason}\r\nCache-Control: no-store\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     s.write_all(reply.as_bytes())

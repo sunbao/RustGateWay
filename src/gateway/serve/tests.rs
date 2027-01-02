@@ -19,7 +19,7 @@ use std::{fs, path::PathBuf, sync::Mutex, thread};
 
 const SAFE: &str = r#"{"model":"local-test","input":"explain a compiler warning"}"#;
 const SECRET: &str = "sk-proj-SYNTHETIC00000000000000000";
-const LIMIT: Duration = Duration::from_secs(4);
+pub(super) const LIMIT: Duration = Duration::from_secs(4);
 const POLICY: &str = r#"{"phrases":["fixture-canary"]}"#;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -46,10 +46,13 @@ impl Session {
 }
 
 pub(super) enum ReceiverProof {
+    // Synthetic complete Responses submissions with no function attribution.
     Temporary,
     FilesOnly,
     FilesWithoutBoundary,
+    // A dedicated operation and proof of a complete input are independent.
     Attributed(crate::gateway::coverage::Function),
+    FullInput(crate::gateway::coverage::Function),
     Pinned(CertificateDer<'static>),
     Candidate,
 }
@@ -438,6 +441,47 @@ impl Lab {
         Ok((request, actual))
     }
 
+    // Accept a successful control or observe an early rejection without
+    // assuming which occurred. Count every upstream byte before asserting.
+    fn observe_delivery(
+        &self,
+        send: impl FnOnce() -> String + Send,
+        check: impl Fn(&str),
+    ) -> (String, Option<usize>) {
+        let reply =
+            b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}";
+        thread::scope(|s| {
+            let request = s.spawn(send);
+            let end = Instant::now() + LIMIT;
+            self.receiver.set_nonblocking(true).unwrap();
+            let mut observed = None;
+            loop {
+                match self.receiver.accept() {
+                    Ok((socket, _)) => {
+                        let (bytes, total) = self.receive_socket(socket, reply, LIMIT).unwrap();
+                        check(&bytes);
+                        assert_eq!(total, bytes.len());
+                        assert!(
+                            observed.replace(total).is_none(),
+                            "duplicate application data"
+                        );
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                        if request.is_finished() {
+                            break;
+                        }
+                        assert!(Instant::now() < end);
+                        thread::sleep(Duration::from_millis(2));
+                    }
+                    Err(_) => panic!("upstream observation unavailable"),
+                }
+            }
+            let reply = request.join().unwrap();
+            self.no_connection();
+            (reply, observed)
+        })
+    }
+
     fn allowed_once(&self, body: &str) {
         thread::scope(|s| {
             let received = s.spawn(|| self.receive_once(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}"));
@@ -516,16 +560,12 @@ fn policy_or_target_revocation_is_sticky_even_if_file_is_restored() {
         let lab = Lab::new();
         let path = lab.folder.join(file);
         let previous = fs::read(&path).unwrap();
+        let frame = lab.frame("/v1/responses", SAFE);
+        let pin = &lab.endpoint.session.receiver.certificate;
         fs::write(&path, b"{}").unwrap();
-        assert!(
-            lab.call(&lab.frame("/v1/responses", SAFE))
-                .starts_with("HTTP/1.1 503 ")
-        );
+        identity::stopped_before_data::<SyntheticCaller>(&lab, pin, &frame);
         fs::write(&path, previous).unwrap();
-        assert!(
-            lab.call(&lab.frame("/v1/responses", SAFE))
-                .starts_with("HTTP/1.1 503 ")
-        );
+        identity::stopped_before_data::<SyntheticCaller>(&lab, pin, &frame);
         lab.no_connection();
     }
 }

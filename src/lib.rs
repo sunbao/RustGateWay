@@ -30,9 +30,12 @@ pub enum Verdict {
     Incomplete,
     Cancelled,
     Unavailable,
+    UpstreamUnreachable,
     UpstreamError,
 }
 impl Verdict {
+    pub const UPSTREAM_UNREACHABLE_MESSAGE: &'static str = "模型服务不可达，本次未发送";
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Sent => "allowed",
@@ -44,6 +47,7 @@ impl Verdict {
             Self::Incomplete => "incomplete",
             Self::Cancelled => "cancelled",
             Self::Unavailable => "review_unavailable",
+            Self::UpstreamUnreachable => "upstream_unreachable",
             Self::UpstreamError => "delivery_interrupted",
         }
     }
@@ -58,7 +62,7 @@ impl Verdict {
             Self::Incomplete => 422,
             Self::Cancelled => 409,
             Self::Unavailable => 503,
-            Self::UpstreamError => 502,
+            Self::UpstreamUnreachable | Self::UpstreamError => 502,
         }
     }
 }

@@ -121,36 +121,10 @@ fn a_short_fixed_length_upload_cannot_release_the_prefix() {
 
 fn measure_complete_form(lab: &Lab, body: &str) -> (String, Option<usize>) {
     let frame = upload(lab, body);
-    thread::scope(|s| {
-        let request = s.spawn(|| lab.call_as::<UploadCaller>(&frame));
-        let end = Instant::now() + LIMIT;
-        lab.receiver.set_nonblocking(true).unwrap();
-        let mut observed = None;
-        loop {
-            match lab.receiver.accept() {
-                Ok((socket, _)) => {
-                    let (bytes, total) = lab.receive_socket(socket, OK, LIMIT).unwrap();
-                    assert_delivery(lab, bytes.as_bytes(), body.as_bytes());
-                    assert_eq!(total, bytes.len());
-                    assert!(
-                        observed.replace(total).is_none(),
-                        "duplicate application data"
-                    );
-                }
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    if request.is_finished() {
-                        break;
-                    }
-                    assert!(Instant::now() < end);
-                    thread::sleep(Duration::from_millis(2));
-                }
-                Err(_) => panic!("storage observation unavailable"),
-            }
-        }
-        let reply = request.join().unwrap();
-        lab.no_connection();
-        (reply, observed)
-    })
+    lab.observe_delivery(
+        || lab.call_as::<UploadCaller>(&frame),
+        |request| assert_delivery(lab, request.as_bytes(), body.as_bytes()),
+    )
 }
 
 #[test]
@@ -243,7 +217,13 @@ fn request_fields_headers_and_local_policy_cannot_grant_a_file_boundary() {
     let original = upload(&lab, &body);
     let session = &lab.endpoint.session;
     assert!(session.admits(Protocol::Files));
-    assert!(!session.current_binding().unwrap().whole_file_per_request());
+    assert!(
+        session
+            .current_binding()
+            .unwrap()
+            .complete_input_for()
+            .is_none()
+    );
     for key in ["whole_file_per_request", "independent_uploads"] {
         let claimed = body.replace(
             "name=\"purpose\"",
@@ -259,7 +239,13 @@ fn request_fields_headers_and_local_policy_cannot_grant_a_file_boundary() {
             let response = lab.call_as::<UploadCaller>(&request);
             assert!(response.starts_with("HTTP/1.1 422 "));
             assert!(!response.contains(TOKEN) && !response.contains(SECRET));
-            assert!(!session.current_binding().unwrap().whole_file_per_request());
+            assert!(
+                session
+                    .current_binding()
+                    .unwrap()
+                    .complete_input_for()
+                    .is_none()
+            );
             lab.no_connection();
         }
     }

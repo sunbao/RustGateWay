@@ -1,7 +1,9 @@
 //! A candidate describes an application version and a narrow configuration edit.
 //! Only a vetted adapter can create a binding that performs the edit.
 
+use super::config::Protocol;
 use edit::Original;
+use files::Destination;
 use journal::Receipt;
 use std::{
     num::NonZeroU16,
@@ -22,6 +24,45 @@ pub enum RecipeError {
     UnverifiedReceiver,
     Unavailable,
     Conflict,
+}
+
+/// Keep the operation that failed. The public recipe errors alone cannot
+/// distinguish an unreadable app file from a lost authorization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ReconcileError {
+    Configuration,
+    Receipt,
+    Retry(RecipeError),
+    WriterBusy,
+    State(RecipeError),
+    Guard(RecipeError),
+}
+
+impl ReconcileError {
+    fn application(error: RecipeError) -> Self {
+        match error {
+            RecipeError::Conflict => Self::Configuration,
+            RecipeError::Unavailable => Self::Retry(error),
+            _ => Self::Guard(error),
+        }
+    }
+
+    fn receipt(error: RecipeError) -> Self {
+        match error {
+            RecipeError::Conflict => Self::Receipt,
+            _ => Self::State(error),
+        }
+    }
+}
+
+impl From<ReconcileError> for RecipeError {
+    fn from(error: ReconcileError) -> Self {
+        match error {
+            ReconcileError::Configuration | ReconcileError::Receipt => Self::Conflict,
+            ReconcileError::WriterBusy => Self::Unavailable,
+            ReconcileError::Retry(e) | ReconcileError::State(e) | ReconcileError::Guard(e) => e,
+        }
+    }
 }
 
 pub struct Recipe {
@@ -48,9 +89,10 @@ struct RouteGrant {
     // Only a vetted adapter for a dedicated operation can set this.
     // A generic provider URL, prompt or caller-supplied label is not proof.
     function: Option<super::coverage::Function>,
-    // The adapter has independently established that this route always
-    // supplies one whole object, never a separately valid unmarked slice.
-    whole_file_per_request: bool,
+    // A vetted adapter must establish that every request on this route
+    // contains a complete logical input for this protocol. A function
+    // label alone cannot distinguish a draft snapshot from a delta.
+    complete_input_for: Option<Protocol>,
     certificate: Vec<u8>,
     token: Option<Zeroizing<String>>,
 }
@@ -83,7 +125,7 @@ pub(crate) fn isolated_binding<'a>(
             image: image.to_owned(),
             authority: authority.to_owned(),
             function: None,
-            whole_file_per_request: false,
+            complete_input_for: None,
             token: token.map(|s| Zeroizing::new(s.to_owned())),
         },
         check: Box::new(|| Ok(())),
@@ -114,13 +156,13 @@ impl Change {
 }
 
 impl Binding<'_> {
-    pub(super) fn whole_file_per_request(&self) -> bool {
-        self.grant.whole_file_per_request
+    pub(super) fn complete_input_for(&self) -> Option<Protocol> {
+        self.grant.complete_input_for
     }
 
     #[cfg(test)]
-    pub(super) fn attest_whole_files_in_lab(&mut self) {
-        self.grant.whole_file_per_request = true;
+    pub(super) fn attest_complete_input_in_lab(&mut self, protocol: Protocol) {
+        self.grant.complete_input_for = Some(protocol);
     }
 
     pub(super) fn function(&self) -> Option<super::coverage::Function> {
@@ -161,6 +203,54 @@ impl Binding<'_> {
         self.grant.token.as_ref().map(|s| s.as_str())
     }
 
+    #[cfg(test)]
+    pub(super) fn published_configuration_matches(&self) -> bool {
+        self.check_publication() == Ok(true)
+    }
+
+    /// Check only the published application route. The caller must also
+    /// verify the current session grant and policy. Never start a transaction
+    /// here: acquiring the writer lock can create a file or clean up a stage.
+    pub(super) fn check_publication(&self) -> Result<bool, ReconcileError> {
+        #[cfg(test)]
+        if self.home.as_os_str().is_empty()
+            && self.state.as_os_str().is_empty()
+            && self.journal_key.is_none()
+        {
+            // Only isolated transport tests have no application files.
+            return Ok(true);
+        }
+        self.validate_directories().map_err(ReconcileError::State)?;
+        let Some(saved) = files::read_receipt(&self.state.join(RECEIPT))? else {
+            return Ok(false);
+        };
+        let record = Receipt::decode(&saved, self).map_err(ReconcileError::receipt)?;
+        if !record.published {
+            return Ok(false);
+        }
+        let Some(config) =
+            files::read(&self.home.join(FILE)).map_err(ReconcileError::application)?
+        else {
+            return Ok(false);
+        };
+        let config = Zeroizing::new(config);
+        if !edit::owns(self.recipe, Some(&config), record.owner)
+            .map_err(ReconcileError::application)?
+        {
+            return Ok(false);
+        }
+        // Ownership survives selector and endpoint edits. Reuse the exact
+        // in-memory recipe validation and require that no edit is needed.
+        edit::install(
+            self.recipe,
+            Some(&config),
+            Some(record.original),
+            record.owner,
+        )
+        .map(|(_, edited)| Zeroizing::new(edited) == config)
+        .map_err(ReconcileError::application)
+    }
+
     pub(crate) fn confirm_receiver(&self, certificate_der: &[u8]) -> Result<(), RecipeError> {
         if certificate_der.is_empty()
             || certificate_der != self.grant.certificate
@@ -178,28 +268,44 @@ impl Binding<'_> {
         self.reconcile_if(certificate_der, || true)
     }
 
-    /// Re-check live gateway authorization after each identity check and at
-    /// publication. A revoked installation never initiates an automatic restore.
+    #[cfg(test)]
     pub(crate) fn reconcile_if(
         &self,
         certificate_der: &[u8],
         current: impl Fn() -> bool,
     ) -> Result<Change, RecipeError> {
-        let authorize = || current().then_some(()).ok_or(RecipeError::Unavailable);
+        self.maintain(certificate_der, current).map_err(Into::into)
+    }
+
+    /// Re-check live gateway authorization after each identity check and at
+    /// publication. A revoked installation never initiates an automatic restore.
+    pub(super) fn maintain(
+        &self,
+        certificate_der: &[u8],
+        current: impl Fn() -> bool,
+    ) -> Result<Change, ReconcileError> {
+        use ReconcileError::{Guard, State};
+        let authorize = || {
+            current()
+                .then_some(())
+                .ok_or(Guard(RecipeError::Unavailable))
+        };
         authorize()?;
-        self.confirm_receiver(certificate_der)?;
+        self.confirm_receiver(certificate_der).map_err(Guard)?;
         authorize()?;
         let tx = self.lock()?;
         let state = self.state.join(RECEIPT);
         let app = self.home.join(FILE);
-        let saved = files::read(&state)?;
+        let saved = files::read_receipt(&state)?;
         let prior = saved
             .as_deref()
             .map(|s| Receipt::decode(s, self))
-            .transpose()?;
-        let config = Zeroizing::new(files::read(&app)?);
+            .transpose()
+            .map_err(ReconcileError::receipt)?;
+        let config = Zeroizing::new(files::read(&app).map_err(ReconcileError::application)?);
         let owned = match &prior {
-            Some(record) => edit::owns(self.recipe, config.as_deref(), record.owner)?,
+            Some(record) => edit::owns(self.recipe, config.as_deref(), record.owner)
+                .map_err(ReconcileError::application)?,
             None => false,
         };
         // A prepared receipt alone cannot establish that our rewrite happened.
@@ -207,33 +313,44 @@ impl Binding<'_> {
         let prior = prior.filter(|r| r.published || owned);
         let owner = match &prior {
             Some(record) => record.owner,
-            None => Receipt::new_owner()?,
+            None => Receipt::new_owner().map_err(Guard)?,
         };
         let original = prior.as_ref().filter(|_| owned).map(|r| r.original);
-        let (before, edited) = edit::install(self.recipe, config.as_deref(), original, owner)?;
+        let (before, edited) = edit::install(self.recipe, config.as_deref(), original, owner)
+            .map_err(ReconcileError::application)?;
         let edited = Zeroizing::new(edited);
         if edited.len() > files::MAX {
-            return Err(RecipeError::Conflict);
+            return Err(ReconcileError::Configuration);
         }
         let mut record = prior.unwrap_or(Receipt {
             owner,
             original: before,
             published: false,
         });
-        let receipt = record.encode(self)?;
+        let receipt = record.encode(self).map_err(State)?;
         if saved.as_deref() != Some(&receipt) {
-            tx.replace(&state, saved.as_deref(), &receipt, authorize, || {
-                files::unchanged(&app, config.as_deref())
-            })?;
+            tx.replace(
+                Destination::Receipt(&state),
+                saved.as_deref(),
+                &receipt,
+                authorize,
+                || files::unchanged(&app, config.as_deref()).map_err(ReconcileError::Retry),
+            )?;
         }
         let change = if config.as_deref() == Some(&edited) {
             Change::Unchanged
         } else {
-            tx.replace(&app, config.as_deref(), &edited, authorize, || {
-                self.confirm_receiver(certificate_der)?;
-                authorize()?;
-                files::unchanged(&state, Some(&receipt))
-            })?;
+            tx.replace(
+                Destination::Application(&app),
+                config.as_deref(),
+                &edited,
+                authorize,
+                || {
+                    self.confirm_receiver(certificate_der).map_err(Guard)?;
+                    authorize()?;
+                    files::unchanged_receipt(&state, Some(&receipt))
+                },
+            )?;
             if saved.is_some() {
                 Change::Repaired
             } else {
@@ -243,11 +360,11 @@ impl Binding<'_> {
         if !record.published {
             record.published = true;
             tx.replace(
-                &state,
+                Destination::Receipt(&state),
                 Some(&receipt),
-                &record.encode(self)?,
+                &record.encode(self).map_err(State)?,
                 authorize,
-                || files::unchanged(&app, Some(&edited)),
+                || files::unchanged(&app, Some(&edited)).map_err(ReconcileError::Retry),
             )?;
         }
         authorize()?;
@@ -276,11 +393,11 @@ impl Binding<'_> {
             } else if current != *edited {
                 // An explicit restore must still work with the gateway down.
                 tx.replace(
-                    &app,
+                    Destination::Application(&app),
                     Some(current),
                     &edited,
                     || Ok(()),
-                    || files::unchanged(&state, Some(&saved)),
+                    || files::unchanged(&state, Some(&saved)).map_err(ReconcileError::State),
                 )?;
             }
             change = Change::Restored;

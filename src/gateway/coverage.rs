@@ -8,7 +8,7 @@ use std::{
     hash::{BuildHasher, RandomState},
     path::Path,
     sync::{Arc, LazyLock},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 const PLATFORM: &str = match () {
@@ -116,6 +116,8 @@ pub enum Invalidation {
     EvidenceExpired,
     ConfigurationDrift,
     GatewayStopped,
+    WriterConflict,
+    InvalidStateDirectory,
     Unavailable,
     ReviewInterrupted,
     UpstreamUnavailable,
@@ -123,7 +125,21 @@ pub enum Invalidation {
     DirectDelivery,
 }
 
+/// Kept separately from request outcomes. Only a scheduled reconciliation
+/// can restore access after an application fault.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum AccessFault {
+    Configuration,
+    Receipt,
+    Temporary,
+    Persistent,
+}
+
 impl Invalidation {
+    fn needs_delivery(self) -> bool {
+        matches!(self, Self::UpstreamUnavailable | Self::ReviewInterrupted)
+    }
+
     fn terminal(self) -> bool {
         !matches!(
             self,
@@ -150,12 +166,11 @@ pub enum Proof {
     StableDenial,
 }
 
-/// Which part of this particular attempt was unavailable. Losing the local
-/// session is terminal. A new request may independently recheck the other two.
+/// Distinguish a terminal local outage from a single interrupted review.
+/// Provider failures have their own verdict.
 pub(super) enum Outage {
     Session,
     Review,
-    Provider,
 }
 
 #[derive(Clone, Serialize)]
@@ -173,8 +188,6 @@ pub struct Observation {
     // It never leaves the process and is not a grant to send anything.
     #[serde(skip)]
     receipt: Arc<Verdict>,
-    #[serde(skip)]
-    eligible: bool,
 }
 
 #[derive(Default)]
@@ -188,10 +201,17 @@ pub struct Coverage {
     scope: Scope,
     mode: Mode,
     count: u64,
+    // A late completion is still a diagnostic, but cannot take the place
+    // of a current observation awaiting independent confirmation.
     latest: Option<Observation>,
+    current_receipt: Option<Arc<Verdict>>,
     checks: Checks,
     period: Arc<()>,
+    // At most one monotonic timestamp per busy worker. No input, credential
+    // or caller reference is needed to retire evidence during a stalled check.
+    reviews: Vec<Instant>,
     issue: Option<Invalidation>,
+    access_fault: Option<AccessFault>,
 }
 
 impl Coverage {
@@ -204,9 +224,12 @@ impl Coverage {
             mode,
             count: 0,
             latest: None,
+            current_receipt: None,
             checks: Checks::default(),
             period: Arc::new(()),
+            reviews: Vec::new(),
             issue: None,
+            access_fault: None,
         }
     }
 
@@ -214,12 +237,15 @@ impl Coverage {
     /// This recipe covers one protocol. Discovery, ordinary traffic and other paths
     /// create no event. An early risk finding is not proof of complete parsing.
     pub fn observe(&mut self, path: &str, verdict: Verdict) -> Option<Observation> {
-        // Only the two post-write outcomes imply a complete review by
-        // themselves. The gateway can distinguish failures at earlier stages.
+        // A provider attempt follows a complete review, even if its connection
+        // failed before the first application byte.
         self.observe_review(
             path,
             verdict,
-            matches!(verdict, Verdict::Sent | Verdict::UpstreamError),
+            matches!(
+                verdict,
+                Verdict::Sent | Verdict::UpstreamError | Verdict::UpstreamUnreachable
+            ),
             Outage::Session,
             self.period(),
         )
@@ -231,9 +257,61 @@ impl Coverage {
         self.period.clone()
     }
 
-    fn discard_proofs(&mut self) {
+    pub(super) fn watch_review(&mut self, end: Instant) {
+        self.reviews.push(end);
+    }
+
+    /// The scheduler and worker can both notice a timeout. Only the first
+    /// observer consumes the deadline and retires the current proof period.
+    pub(super) fn expire_reviews(&mut self, now: Instant) -> bool {
+        let count = self.reviews.len();
+        self.reviews.retain(|end| *end > now);
+        if count == self.reviews.len() {
+            return false;
+        }
+        self.invalidate(Invalidation::ReviewInterrupted);
+        true
+    }
+
+    pub(super) fn finish_review(&mut self, end: Instant, unavailable: bool) -> bool {
+        // Deadlines with identical instants expire together. A timely
+        // completion consumes exactly one slot even when instants coincide.
+        if let Some(position) = self.reviews.iter().position(|e| *e == end) {
+            self.reviews.swap_remove(position);
+            if unavailable {
+                self.invalidate(Invalidation::ReviewInterrupted);
+                return true;
+            }
+        }
+        false
+    }
+
+    // A cancelled or disconnected client may not produce another observation.
+    // Retire the old receipt too, without clearing a pre-existing outage.
+    pub(super) fn discard_proofs(&mut self) {
+        self.latest = None;
+        self.current_receipt = None;
         self.period = Arc::new(());
         self.checks = Checks::default();
+    }
+
+    pub(super) fn set_access_fault(&mut self, fault: Option<AccessFault>) -> bool {
+        if self.access_fault == fault || self.issue.is_some_and(Invalidation::terminal) {
+            return false;
+        }
+        // Also reset on recovery: a worker that began during the gap must
+        // never be able to certify the new configuration.
+        self.discard_proofs();
+        self.access_fault = fault;
+        true
+    }
+
+    pub(super) fn observe_access_fault(&mut self, fault: AccessFault) -> bool {
+        // A request may detect a gap but cannot undo the scheduler's escalation.
+        if self.access_fault.is_some() && fault == AccessFault::Temporary {
+            return false;
+        }
+        self.set_access_fault(Some(fault))
     }
 
     pub(super) fn observe_review(
@@ -255,7 +333,7 @@ impl Coverage {
             .ok()?
             .as_millis();
         self.count = self.count.saturating_add(1);
-        let eligible = Arc::ptr_eq(&self.period, &started);
+        let eligible = self.access_fault.is_none() && Arc::ptr_eq(&self.period, &started);
         let observation = Observation {
             application: "codex_cli",
             platform: PLATFORM,
@@ -267,45 +345,50 @@ impl Coverage {
             count: self.count,
             complete: fully_parsed,
             receipt: Arc::new(verdict),
-            eligible,
         };
         // A local refusal or a delayed reply from an older request cannot
         // demonstrate recovery. Failures can still reduce the reported scope.
-        let needs_delivery = matches!(
-            self.issue,
-            Some(Invalidation::UpstreamUnavailable | Invalidation::ReviewInterrupted)
-        );
+        let needs_delivery = self.issue.is_some_and(Invalidation::needs_delivery);
         if eligible && (!needs_delivery || verdict == Verdict::Sent) {
             self.issue = None;
         }
         match verdict {
+            // The review failure retired its period before the local reply.
+            // Its delayed callback cannot invalidate a later verified delivery.
+            Verdict::Unavailable if !eligible && matches!(outage, Outage::Review) => (),
             Verdict::Unavailable => self.invalidate(match outage {
                 Outage::Session => Invalidation::Unavailable,
                 Outage::Review => Invalidation::ReviewInterrupted,
-                Outage::Provider => Invalidation::UpstreamUnavailable,
             }),
+            // The gateway already retired this period at the transport
+            // failure. A late, owned callback is diagnostic only.
+            Verdict::UpstreamUnreachable if eligible => {
+                self.invalidate(Invalidation::UpstreamUnavailable)
+            }
             Verdict::UpstreamError | Verdict::Incomplete => self.discard_proofs(),
             _ if eligible => self.checks.block_only = false,
             _ => (),
         }
         // Preserve this observation for diagnosis, never the pre-outage
         // proofs. A terminal issue keeps the row ineligible for new evidence.
+        if eligible && self.issue.is_none() {
+            self.current_receipt = Some(observation.receipt.clone());
+        }
         self.latest = Some(observation.clone());
         Some(observation)
     }
 
     pub fn confirm(&mut self, observation: &Observation, proof: Proof) -> bool {
-        let Some(latest) = &self.latest else {
+        let Some(receipt) = &self.current_receipt else {
             return false;
         };
         if self.issue.is_some()
-            || !latest.eligible
             || !self.scope.has_function()
-            || !Arc::ptr_eq(&latest.receipt, &observation.receipt)
+            || !Arc::ptr_eq(receipt, &observation.receipt)
         {
             return false;
         }
-        match (*latest.receipt, proof) {
+        match (**receipt, proof) {
             (Verdict::Incomplete, Proof::StableDenial) => self.checks.block_only = true,
             (Verdict::Sent, Proof::DeliveredOnce) if self.mode == Mode::Configured => {
                 self.checks.delivered = true;
@@ -328,17 +411,39 @@ impl Coverage {
     pub fn invalidate(&mut self, reason: Invalidation) {
         if !self.issue.is_some_and(Invalidation::terminal) || reason == Invalidation::DirectDelivery
         {
-            self.latest = None;
             self.discard_proofs();
-            self.issue = Some(reason);
+            if reason.terminal() {
+                self.access_fault = None;
+            }
+            // Repairing an application file cannot establish that the
+            // provider or the reviewer recovered. Still retire old receipts.
+            if reason.terminal()
+                || reason.needs_delivery()
+                || !self.issue.is_some_and(Invalidation::needs_delivery)
+            {
+                self.issue = Some(reason);
+            }
         }
     }
 
     pub fn status(&self) -> Status {
+        if let Some(fault) = self.access_fault {
+            return Status {
+                access: if fault == AccessFault::Temporary {
+                    Access::Pending
+                } else {
+                    Access::Unsupported
+                },
+                protection: Protection::Uncovered,
+                issue: Some(Invalidation::ConfigurationDrift),
+            };
+        }
         let access = match self.mode {
             Mode::Unsupported => Access::Unsupported,
             Mode::Configured
-                if self.issue.is_none() && self.latest.is_some() && self.scope.has_function() =>
+                if self.issue.is_none()
+                    && self.current_receipt.is_some()
+                    && self.scope.has_function() =>
             {
                 Access::Connected
             }
@@ -496,8 +601,20 @@ impl Coverage {
         let note = match status.issue {
             Some(Invalidation::FormatChanged) => "格式变化，需重新验证",
             Some(Invalidation::EvidenceExpired) => "证据已过期",
-            Some(Invalidation::ConfigurationDrift) => "配置变更期间未覆盖，原证据已过期",
+            Some(Invalidation::ConfigurationDrift) => match self.access_fault {
+                Some(AccessFault::Configuration) => "应用配置无法安全改写，已保留原文件",
+                Some(AccessFault::Receipt) => "接入记录无法核实，未自动还原",
+                Some(AccessFault::Temporary) => "暂时无法核对，期间未覆盖，将自动重试",
+                Some(AccessFault::Persistent) => "持续无法核对应用配置，将自动重试",
+                None => "配置变更期间未覆盖，原证据已过期",
+            },
             Some(Invalidation::GatewayStopped) => "保护异常 · 网关已停止",
+            Some(Invalidation::WriterConflict) => {
+                "保护异常 · 网关已停止，另一实例正在管理同一接入配置"
+            }
+            Some(Invalidation::InvalidStateDirectory) => {
+                "保护异常 · 网关已停止，接入状态目录不符合要求"
+            }
             Some(Invalidation::Unavailable) => "保护异常 · 审查不可用",
             Some(Invalidation::ReviewInterrupted) => "保护异常 · 本次审查未完成，需重新验证",
             Some(Invalidation::UpstreamUnavailable) => "保护异常 · 上游不可用，需重新验证",
@@ -510,8 +627,8 @@ impl Coverage {
                     pending_check(self.scope.function)
                 }
                 Protection::Uncovered => "此路径尚未验证",
-                Protection::Pending if self.latest.is_none() => "尚无调用观测",
-                Protection::Pending => match self.latest.as_ref().map(|obs| *obs.receipt) {
+                Protection::Pending if self.current_receipt.is_none() => "尚无调用观测",
+                Protection::Pending => match self.current_receipt.as_deref() {
                     Some(Verdict::UpstreamError) => "发送中断，送达状态未知",
                     _ if !self.scope.has_function() => "已观测模型入口，具体功能待核实",
                     Some(Verdict::Incomplete) => "检查未完成，阻断能力待核实",

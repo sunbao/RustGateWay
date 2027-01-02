@@ -76,7 +76,7 @@ impl Sandbox {
                 image: self.root.join("trusted-codex.exe"),
                 authority: "provider.invalid:8443".into(),
                 function: None,
-                whole_file_per_request: false,
+                complete_input_for: None,
                 token: None,
             },
             check: Box::new(|| {
@@ -224,6 +224,92 @@ fn writes_only_routing_keys_and_keeps_original_settings_after_a_restart() {
         ORIGINAL.replace("fixture-model", "later-choice")
     );
     assert!(!fixture.state().exists());
+}
+
+#[test]
+fn published_configuration_requires_the_selected_route_and_untouched_provider() {
+    let fixture = Sandbox::new();
+    let binding = fixture.binding();
+    assert!(!binding.published_configuration_matches());
+    assert!(!binding.state.join(LOCK).exists());
+    assert_eq!(binding.reconcile(CERT), Ok(Change::Installed));
+    let saved = fs::read_to_string(fixture.state()).unwrap();
+    let record = Receipt::decode(&saved, &binding).unwrap();
+    let installed = fixture.read();
+    fs::remove_file(binding.state.join(LOCK)).unwrap();
+    let stage = binding.state.join("codex-write.tmp");
+    fs::write(&stage, "reserved fixture").unwrap();
+    let check = |expected: bool| {
+        let before = fixture.read();
+        let result = binding.published_configuration_matches();
+        assert_eq!(fixture.read(), before);
+        assert!(fs::read_to_string(fixture.state()).unwrap() == saved);
+        assert!(!binding.state.join(LOCK).exists());
+        assert_eq!(fs::read_to_string(&stage).unwrap(), "reserved fixture");
+        assert_eq!(result, expected);
+    };
+    check(true);
+    let unrelated = installed.replace("fixture-model", "other-model");
+    assert_ne!(unrelated, installed);
+    fs::write(fixture.file(), unrelated).unwrap();
+    check(true);
+    for edited in [
+        installed.replace(
+            "model_provider = \"rustgateway\"",
+            "model_provider = \"openai\"",
+        ),
+        installed.replace(":43321/v1", ":43322/v1"),
+        installed.replace("wire_api = \"responses\"", "wire_api = \"other\""),
+        installed.replace(
+            "requires_openai_auth = true",
+            "requires_openai_auth = false",
+        ),
+        format!("profile = 'custom'\n{installed}"),
+        format!("{installed}http_headers = {{ X-Test = 'changed' }}\n"),
+    ] {
+        assert_ne!(edited, installed);
+        assert!(edit::owns(&fixture.recipe, Some(&edited), record.owner).unwrap());
+        fs::write(fixture.file(), edited).unwrap();
+        check(false);
+    }
+    for edited in [
+        installed.replace(" # RustGateway ", " # replaced "),
+        "[invalid".to_owned(),
+    ] {
+        assert_ne!(edited, installed);
+        fs::write(fixture.file(), edited).unwrap();
+        check(false);
+    }
+    fs::remove_file(fixture.file()).unwrap();
+    assert!(!binding.published_configuration_matches());
+    assert!(!fixture.file().exists());
+}
+
+#[test]
+fn published_configuration_rejects_missing_prepared_or_damaged_receipts() {
+    let fixture = Sandbox::new();
+    let mut binding = fixture.binding();
+    binding.reconcile(CERT).unwrap();
+    let installed = fixture.read();
+    let saved = fs::read_to_string(fixture.state()).unwrap();
+    let mut record = Receipt::decode(&saved, &binding).unwrap();
+    record.published = false;
+    for other in [record.encode(&binding).unwrap(), "broken".to_owned()] {
+        fs::write(fixture.state(), &other).unwrap();
+        assert!(!binding.published_configuration_matches());
+        assert!(fs::read_to_string(fixture.state()).unwrap() == other);
+        assert_eq!(fixture.read(), installed);
+    }
+    fs::remove_file(fixture.state()).unwrap();
+    assert!(!binding.published_configuration_matches());
+    assert!(!fixture.state().exists());
+    fs::write(fixture.state(), &saved).unwrap();
+    assert!(binding.published_configuration_matches());
+    binding.grant.authority = "alternate.invalid:8443".to_owned();
+    assert!(!binding.published_configuration_matches());
+    binding.journal_key = None;
+    assert!(!binding.published_configuration_matches());
+    assert_eq!(fixture.read(), installed);
 }
 
 #[test]
@@ -390,8 +476,48 @@ fn a_receipt_changed_during_self_check_prevents_publication() {
         }
         Ok(())
     });
-    assert_eq!(binding.reconcile(CERT), Err(RecipeError::Conflict));
+    assert_eq!(
+        binding.maintain(CERT, || true),
+        Err(ReconcileError::Receipt)
+    );
     assert_eq!(fixture.read(), ORIGINAL);
+}
+
+#[test]
+fn a_read_failure_is_not_evidence_that_file_contents_are_malformed() {
+    let fixture = Sandbox::new();
+    let writer = fs::OpenOptions::new()
+        .write(true)
+        .open(fixture.file())
+        .unwrap();
+    assert_eq!(files::contents(&writer), Err(RecipeError::Unavailable));
+    drop(writer);
+    fs::write(fixture.file(), [0xff]).unwrap();
+    assert_eq!(files::read(&fixture.file()), Err(RecipeError::Conflict));
+    fs::write(fixture.state(), [0xff]).unwrap();
+    assert_eq!(
+        files::read_receipt(&fixture.state()),
+        Err(ReconcileError::Receipt)
+    );
+    fs::remove_file(fixture.state()).unwrap();
+    fs::create_dir(fixture.state()).unwrap();
+    let failure = fixture.binding().maintain(CERT, || true);
+    fs::remove_dir(fixture.state()).unwrap();
+    assert_eq!(failure, Err(ReconcileError::State(RecipeError::Conflict)));
+}
+
+#[test]
+fn an_adapter_failure_never_becomes_a_local_application_error() {
+    let fixture = Sandbox::new();
+    let mut binding = fixture.binding();
+    for failure in [RecipeError::Unavailable, RecipeError::Conflict] {
+        binding.check = Box::new(move || Err(failure));
+        assert_eq!(
+            binding.maintain(CERT, || true),
+            Err(ReconcileError::Guard(failure))
+        );
+    }
+    assert!(fixture.read() == ORIGINAL && !fixture.state().exists());
 }
 
 #[test]
@@ -404,7 +530,10 @@ fn an_application_edit_during_self_check_is_preserved() {
         }
         Ok(())
     });
-    assert_eq!(binding.reconcile(CERT), Err(RecipeError::Conflict));
+    assert_eq!(
+        binding.maintain(CERT, || true),
+        Err(ReconcileError::Retry(RecipeError::Conflict))
+    );
     assert_eq!(fixture.read(), "model = 'new'\n");
     assert_eq!(fs::read_dir(fixture.root.join("app")).unwrap().count(), 1);
 }
@@ -863,15 +992,22 @@ fn a_restart_only_cleans_the_private_reserved_stage() {
 #[test]
 fn an_isolated_transport_binding_has_no_file_authority() {
     let fixture = Sandbox::new();
-    let route = isolated_binding(
+    let mut route = isolated_binding(
         &fixture.recipe,
         CERT,
         &fixture.root.join("client.exe"),
         "example.invalid",
         None,
     );
+    assert!(route.published_configuration_matches());
     assert_eq!(route.reconcile(CERT), Err(RecipeError::Conflict));
     assert_eq!(route.restore(), Err(RecipeError::Conflict));
+    route.in_lab(&fixture.root, &fixture.journal_key);
+    assert!(!route.published_configuration_matches());
+    assert_eq!(route.reconcile(CERT), Ok(Change::Installed));
+    assert!(route.published_configuration_matches());
+    route.journal_key = None;
+    assert!(!route.published_configuration_matches());
 }
 
 #[test]

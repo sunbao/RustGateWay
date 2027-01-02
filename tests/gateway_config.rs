@@ -47,6 +47,22 @@ fn no_configuration_layer_can_attest_to_a_whole_file_or_enable_independent_relea
 }
 
 #[test]
+fn a_gateway_configuration_cannot_certify_a_draft_snapshot() {
+    let good = config();
+    assert!(accepted(&good));
+    for (key, value) in [
+        ("complete_input_for", json!("responses")),
+        ("whole_draft_per_request", json!(true)),
+    ] {
+        for root in ["", "/upstreams/0", "/recipes/0", "/recipes/0/candidate"] {
+            let mut claimed = good.clone();
+            claimed.pointer_mut(root).unwrap()[key] = value.clone();
+            assert!(!accepted(&claimed), "accepted {root}/{key}");
+        }
+    }
+}
+
+#[test]
 fn complete_configuration_is_accepted_but_cannot_claim_a_trusted_binding() {
     let good = config();
     assert!(accepted(&good));

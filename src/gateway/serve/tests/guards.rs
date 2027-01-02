@@ -461,8 +461,11 @@ fn service_termination_invalidates_queued_and_in_flight_sessions() {
         session.authorize(&socket, &binding, || true),
         Err(UNAVAILABLE)
     );
-    let answer = lab.call(&lab.frame("/v1/responses", SAFE));
-    assert!(answer.starts_with("HTTP/1.1 503 "));
+    identity::stopped_before_data::<SyntheticCaller>(
+        &lab,
+        &session.receiver.certificate,
+        &lab.frame("/v1/responses", SAFE),
+    );
     lab.no_connection();
     let restarted = Lab::new();
     restarted.no_connection();

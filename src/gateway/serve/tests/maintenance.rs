@@ -19,8 +19,11 @@ fn one_way_interface_or_power_change_rejects_both_existing_and_new_submissions()
         session.authorize(&socket, &binding, || true),
         Err(UNAVAILABLE)
     );
-    let response = lab.call(&lab.frame("/v1/responses", SAFE));
-    assert!(response.starts_with("HTTP/1.1 503 "));
+    identity::stopped_before_data::<SyntheticCaller>(
+        &lab,
+        &session.receiver.certificate,
+        &lab.frame("/v1/responses", SAFE),
+    );
     lab.no_connection();
     let next = Lab::new();
     next.no_connection();
@@ -63,6 +66,16 @@ fn scheduled_checks_reconcile_only_current_sessions_and_publish_read_only_status
             .iter()
             .any(|message| message.contains("尚无调用观测"))
     );
+    cycle
+        .poll(
+            start + Duration::from_millis(20),
+            session,
+            || Ok(&binding),
+            &mut |s| messages.push(s.to_owned()),
+        )
+        .unwrap();
+    assert!(messages.last().unwrap().contains("已观测模型入口"));
+    lab.allowed_once(SAFE);
     let reverted = applied.replace(
         "model_provider = \"rustgateway\"",
         "model_provider = \"openai\"",
@@ -72,16 +85,13 @@ fn scheduled_checks_reconcile_only_current_sessions_and_publish_read_only_status
         .poll(
             start + Duration::from_millis(100),
             session,
-            || panic!("not due"),
+            || Ok(&binding),
             &mut |s| messages.push(s.to_owned()),
         )
         .unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), reverted);
-    assert!(
-        messages
-            .iter()
-            .any(|message| message.contains("已观测模型入口"))
-    );
+    assert!(messages.last().unwrap().contains("变更期间未覆盖"));
+    assert!(session.coverage.lock().unwrap().latest().is_none());
     cycle
         .poll(
             start + Duration::from_secs(60),
