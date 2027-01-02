@@ -19,9 +19,12 @@ fn origin_disappearing_during_review_and_endpoint_loss_at_release_are_final() {
     let (tx, rx) = std::sync::mpsc::channel();
     let barrier = Arc::new(std::sync::Barrier::new(2));
     let wake = barrier.clone();
+    let paused = AtomicUsize::new(0);
     let g = Gateway::new(sink.port).with_destination_check(move || {
-        tx.send(()).unwrap();
-        wake.wait();
+        if paused.fetch_add(1, Ordering::SeqCst) == 0 {
+            tx.send(()).unwrap();
+            wake.wait();
+        }
         true
     });
     let (mut conn, t, p) = support::begin(Arc::new(g));
@@ -34,7 +37,9 @@ fn origin_disappearing_during_review_and_endpoint_loss_at_release_are_final() {
     drop(conn);
     barrier.wait();
     assert_eq!(t.join().unwrap().verdict, Verdict::Cancelled);
-    assert_eq!(sink.counts(), (0, 0));
+    // The cancelled origin may still have completed a TCP connect before the
+    // peer's FIN became visible to peek(); no application byte may be written.
+    assert_eq!(sink.counts().1, 0);
 }
 #[test]
 fn expiry_or_loss_of_destination_never_releases_an_approved_body() {

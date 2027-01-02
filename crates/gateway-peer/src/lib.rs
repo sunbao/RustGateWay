@@ -33,8 +33,13 @@ pub use platform::RejectionOrigin;
 #[cfg(windows)]
 #[path = "lifecycle_windows.rs"]
 mod lifecycle;
+#[cfg(target_os = "macos")]
+#[path = "lifecycle_macos.rs"]
+mod lifecycle;
+#[cfg(any(windows, target_os = "macos"))]
+mod lifecycle_common;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 mod lifecycle {
     use std::io;
 

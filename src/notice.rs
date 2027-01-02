@@ -1,12 +1,19 @@
 use rustgateway::{Event, Location, Operation, Part, Verdict};
 use std::time::{Duration, Instant};
 
-#[cfg(all(feature = "gateway-tls", any(windows, test)))]
+#[cfg(any(windows, all(feature = "gateway-tls", target_os = "macos")))]
+pub(crate) mod shared;
+
+#[cfg(feature = "gateway-tls")]
 mod gateway;
+#[cfg(all(feature = "gateway-tls", target_os = "macos"))]
+pub(crate) mod macos;
 #[cfg(all(feature = "gateway-tls", windows))]
 pub(crate) use gateway::start_gateway;
+#[cfg(all(feature = "gateway-tls", target_os = "macos"))]
+pub(crate) use macos::start_gateway;
 
-#[cfg(all(feature = "gateway-tls", not(windows)))]
+#[cfg(all(feature = "gateway-tls", not(any(windows, target_os = "macos"))))]
 pub(crate) fn start_gateway() -> std::io::Result<fn(Event)> {
     // A process without verified interactive-session attribution must not
     // disclose an event via stderr or another user's desktop.
@@ -102,7 +109,7 @@ impl Card {
         }
         format!("{place}{item}{detail} · {cause}。\n本次请求未发送，请修改后重新提交。")
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, all(feature = "gateway-tls", target_os = "macos")))]
     pub fn title(&self) -> String {
         let status = match self.verdict {
             Verdict::UpstreamUnreachable => "模型服务不可达",
