@@ -1,36 +1,72 @@
-# RustGateway · 第一阶段客户端
+# RustGateway
 
-**全量保护验收失败，不能部署到员工终端。** 这是 Windows x64 本机隔离实验的源码和脱敏证据。实验用自有进程、回环接收端及合成数据，未接入真实应用或外部模型。macOS 仅通过两种架构的编译检查。
+**在大模型拿到内容之前，检查这次请求究竟带走了什么。**
 
-RustGateway 在大模型请求发出前检查提示词、历史、自动上下文、工具回填与附件。普通登录、查询、同步不在审查范围。真实应用的自动接入配方保持停用。按应用和功能分别记录接入状态与保护能力。
+RustGateway 是用 Rust 编写的本机大模型请求审查网关。它检查提示词、对话历史、应用自动附带的上下文、工具回填和附件。普通登录、查询与文件同步不在审查范围内。
 
-| 观测位置 | 结果 |
-|---|---|
-| 本机网关内 | 500 份合成风险输入在连接上游前被拒。另 500 份安全输入各送达一次。完整文件边界不明时，首份、重试和末份均被拒 |
-| 存储首跳 | 模拟点击发送前直传附件，存储端已收到 171 个应用字节，含正文 27 字节。模型端 0 字节，网关 0 事件 |
-| 共享加密连接 | 原组 12 次未审模型输入送达。另一组自动项目规则和摘要合计 6 次直达 |
-| 本人提示 | 显示线程退出后，客户端仍在时可恢复原登录的未读。完整进程退出后无法恢复。没有请求副本或自动重发 |
-| 设备出口 | 未实现清单内所有模型请求强制经网关，未验证系统解析规则损坏时无直连。出口实施暂停 |
+[快速开始](#快速开始) · [复现保护失败](#复现保护失败) · [验收记录](docs/acceptance.md) · [贡献指南](CONTRIBUTING.md) · [安全报告](SECURITY.md) · [MIT](LICENSE)
 
-## 查看结果
+> [!WARNING]
+> **开发中，不能部署到员工终端。** 已接入网关的合成请求可以接受审查。共享加密连接和点击发送前的附件直传仍会让未审内容离开应用。真实应用的自动接入尚未启用。
 
-[验收总表](docs/acceptance.md) · [命令与实测记录](docs/evidence/gateway-recovery-checks.txt) · [复验方法](docs/validation.md) · [126 项输入校验值](docs/evidence/gateway-recovery-source.sha256)
+![隔离实验中，交给本机网关的请求经完整审查和身份核验才转发。命中风险或检查不完整时停止发送。](docs/gateway-flow.svg)
 
-[完整验收图](docs/evidence/gateway-report-desktop.png) · [窄屏验收图](docs/evidence/gateway-report-mobile.png) · [功能清单截图](docs/evidence/gateway-desktop.png)
+## 快速开始
 
-下载源码后可离线打开 [图文摘要](docs/evidence/gateway-report.html) 和 [功能清单](docs/evidence/gateway-coverage.html)。两者均为静态记录，不读取设备安装状态。
+在 Windows x64 上安装 Rust 工具链及匹配的链接器。实测使用 Rust 1.101.0。下面的命令只显示功能清单，无需模型账号、OCR 资源或修改系统设置。首次构建需下载 `Cargo.lock` 固定的依赖，已有缓存时可加 `--offline`。
 
-## 从源码复验
-
-实测环境为 Windows x64、rustc 1.101.0 和 cargo 1.101.0。未验证最低工具链版本。请在依赖已按 Cargo.lock 缓存的项目根目录运行以下命令。可先独立复现三个失败观测。下列命令无需 OCR、真实账号、模型应用或系统配置改动。
-
-```text
-cargo test --offline --locked -p rustgateway --features gateway-tls --lib -- --test-threads=1 --nocapture gateway::serve::tests::steering:: an_out_of_gateway_put_before_send
-cargo test --offline --locked
-cargo test --offline --locked --features gateway-tls -- --test-threads=4
-cargo run --offline --locked --features gateway-tls -- gateway-status
+```powershell
+git clone --single-branch --branch main --no-tags https://github.com/sunbao/RustGateWay.git
+cd RustGateWay
+cargo run --locked --features gateway-tls -- gateway-status
 ```
 
-在首条命令的输出里查找 `protection=FAIL` 和 `PROTECTION_FAILURE`。三项测试成功表示测量符合上述失败记录。最后一条命令输出只读功能清单。不要批量运行所有默认跳过的测试，其中包含真实应用检查。
+输出按应用和功能分列**接入状态**与**保护能力**。前者说明能否接入网关，后者说明能否审查或可靠阻断。当前列出 4 款应用的 29 项功能，均为“不支持自动接入”和“未覆盖”。命令不会扫描本机安装情况。
 
-此分支仅提供源码、合成样本、检查脚本与本次证据。独立脚本还需本地构建的测试程序和匹配的离线 OCR 资源，未随源码分发。资源齐全时，`Check-Gateway.cmd` 实测退出码 2 表示重现保护失败，1 表示检查未完成。
+<details>
+<summary>查看 Windows 功能清单截图</summary>
+
+![功能清单截图，主对话、工具回填和附件预上传均标明不支持自动接入及未覆盖](docs/evidence/gateway-desktop.png)
+
+[窄屏截图](docs/evidence/gateway-mobile.png) · [验收摘要截图](docs/evidence/gateway-report-desktop.png)
+
+</details>
+
+## 复现保护失败
+
+在同一目录运行以下命令。测试仅使用本机回环接收端、自有进程和合成数据。
+
+```powershell
+cargo test --offline --locked -p rustgateway --features gateway-tls --lib -- --test-threads=1 --nocapture gateway::serve::tests::steering:: an_out_of_gateway_put_before_send
+```
+
+查找 `protection=FAIL` 和 `PROTECTION_FAILURE`。**三项测试显示 `ok`，表示它们复现了三条未经审查就能送达的路径。**
+
+| 隔离实验 | 首批源码的接收端记录 |
+| --- | --- |
+| 共享加密连接 | 12 次未审模型输入送达 |
+| 另一条连接的自动上下文 | 项目规则和历史摘要各 3 次未审送达 |
+| 发送前附件直传 | 存储端收到 171 个应用字节，含 27 字节正文。模型端 0 字节，网关 0 事件 |
+
+临时端口位数会改变头部长度。模型端为零时，仍要检查存储端是否已经收到文件。作为对照，[网关内的合成实验](docs/acceptance.md)中，500 份风险输入在连接上游前被拒，500 份安全输入各送达一次。
+
+运行默认测试及启用网关的测试，保留默认跳过项。其中部分用例需要真实应用或专用资源。
+
+```powershell
+cargo test --offline --locked
+cargo test --offline --locked --features gateway-tls -- --test-threads=4
+```
+
+[复验步骤与源码校验](docs/validation.md) · [原始测量记录](docs/evidence/gateway-recovery-checks.txt) · [变更记录](CHANGELOG.md)
+
+## 路线图
+
+- **本机网关** · 补齐首次上传、工具回填和发送前故障的对照。整个客户端退出后，未读提示仍会丢失。并发延迟仍需改善。
+- **应用接入** · 逐个核实每项模型功能的调用方、首个接收端和真实上游。Windows 目前只有隔离实测，macOS 只有编译检查。
+- **大模型出口** · 目标是让清单内的模型目的地只能经网关访问，解析规则损坏时停止模型请求。共享连接和存储首跳的反例仍未解决，出口实施暂停。
+
+## 参与项目
+
+欢迎用最小合成样本补充测试、改进复验说明或提交修复。从最新 `main` 建立个人 fork 的工作分支，按[贡献指南](CONTRIBUTING.md)提交 PR。未公开的安全问题请[私下报告](SECURITY.md)。
+
+项目自有代码采用 [MIT 许可证](LICENSE)。[Cargo 依赖](Cargo.lock)各自保留原许可。源码仓库不分发 OCR 运行时、模型或安装包。
